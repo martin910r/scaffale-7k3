@@ -60,6 +60,7 @@
     $('db-scollega').hidden = !si;
     $('aggiungi-btn').hidden = !(modalita === 'dropbox' && si);
     $('backup-btn').hidden = !(modalita === 'dropbox' && si);
+    $('margini-btn').hidden = !(modalita === 'dropbox' && si);
     aggiornaCoda();
     $('db-stato').textContent = si ? (navigator.onLine ? 'Dropbox collegato' : 'Offline: sola consultazione') : '';
     $('avviso').textContent = modalita === 'prova'
@@ -257,6 +258,50 @@
     return pannelli.get(id);
   }
 
+  // Salva una nuova copertina come file NUOVO in Dropbox: la precedente resta e va in cover_history.
+  // opz: { fonte } per una copertina scelta; { ritaglio: true } per i margini ritagliati.
+  async function salvaCopertina(id, blob, opz) {
+    const o = A.trova(id);
+    const file = 'covers/' + id + '-' + Date.now() + '.jpg';
+    await db.carica('/' + file, blob, null);
+    const cambi = {
+      cover_file: file,
+      cover_history: (o.cover_history || []).concat(o.cover_file ? [o.cover_file] : [])
+    };
+    if (opz.ritaglio) {
+      cambi.cover_source = String(o.cover_source || 'Copertina originale').replace(/ · margini ritagliati$/, '') + ' · margini ritagliati';
+    } else {
+      cambi.cover_source = opz.fonte;
+      cambi.cover_custom = opz.fonte === 'Caricata da te';
+    }
+    A.modifica(id, cambi);
+    dopoCambioCopertina(id, !opz.daScelta);
+    if (opz.silenzioso) C.aggiornaUna(A.trova(id), copertinaPronta).catch((e) => console.warn(e));
+    else await C.aggiornaUna(A.trova(id), copertinaPronta);
+    if (!opz.silenzioso) render();
+  }
+
+  function dopoCambioCopertina(id, rifaiScelta) {
+    grandi.delete(id);
+    info.delete(id);
+    if (rifaiScelta) sceltaCop.delete(id); // la "copertina attuale" della griglia e' cambiata
+    if (cur === id) { preparaInfo(id).then(disegna); copertinaUI(A.trova(id), modificabile()); }
+  }
+
+  // Torna alla copertina precedente (quella ora in uso resta comunque in Dropbox).
+  async function tornaPrecedente(id) {
+    const o = A.trova(id);
+    const storia = (o.cover_history || []).slice();
+    if (!storia.length) return;
+    if (!confirm('Tornare alla copertina precedente?\nQuella attuale resta comunque in Dropbox.')) return;
+    const prec = storia.pop();
+    A.modifica(id, { cover_file: prec, cover_history: storia, cover_source: storia.length ? 'Copertina precedente' : '' });
+    dopoCambioCopertina(id, true);
+    await C.aggiornaUna(A.trova(id), copertinaPronta);
+    render();
+    messaggio('Ripristinata la copertina precedente.', 'ok');
+  }
+
   function sceltaPer(id) {
     if (!sceltaCop.has(id)) {
       const s = window.SceltaCopertine.crea({
@@ -267,22 +312,7 @@
           const url = grandi.get(id) || (o.cover_file ? await C.originale(o) : null);
           return url ? { url, etichetta: 'Attuale' } : null;
         },
-        conferma: async (scelta) => {
-          const o = A.trova(id);
-          const file = 'covers/' + id + '-' + Date.now() + '.jpg';
-          await db.carica('/' + file, scelta.blob, null); // file nuovo: l'originale non viene toccato
-          A.modifica(id, {
-            cover_file: file,
-            cover_history: (o.cover_history || []).concat(o.cover_file ? [o.cover_file] : []),
-            cover_source: scelta.fonte,
-            cover_custom: scelta.fonte === 'Caricata da te'
-          });
-          grandi.delete(id);
-          info.delete(id);
-          await C.aggiornaUna(A.trova(id), copertinaPronta);
-          if (cur === id) { preparaInfo(id).then(disegna); }
-          render();
-        }
+        conferma: (scelta) => salvaCopertina(id, scelta.blob, { fonte: scelta.fonte, daScelta: true })
       });
       sceltaCop.set(id, s);
       s.prepara();
@@ -369,7 +399,16 @@
       ? 'Copertina: ' + o.cover_source + ((o.cover_history || []).length ? ' · le precedenti sono conservate in Dropbox' : '')
       : '';
     const id = o.id;
+    $('ritaglia-copertina').disabled = !puo || !o.cover_file;
+    $('ritaglia-copertina').onclick = () => {
+      $('scelta-copertina').innerHTML = '';
+      window.Ritaglio.pannello(id, $('ritaglio-copertina'));
+    };
+    $('torna-copertina').hidden = !puo || !(o.cover_history || []).length;
+    $('torna-copertina').onclick = () => tornaPrecedente(id);
+    $('ritaglio-copertina').innerHTML = '';
     b.onclick = () => {
+      $('ritaglio-copertina').innerHTML = '';
       const s = sceltaPer(id);
       s.monta($('scelta-copertina'));
       $('scelta-copertina').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -497,9 +536,10 @@
   }
 
   // Funzioni condivise con gli altri moduli (pannello online, copertine, aggiunta).
-  window.App = { esc, norm, campiDi, valore, autori, modificabile, render, apri, copertinaPronta, messaggio, tipo: () => tipo };
+  window.App = { esc, norm, campiDi, valore, autori, modificabile, render, apri, copertinaPronta, messaggio, salvaCopertina, tipo: () => tipo };
   $('aggiungi-btn').onclick = () => window.Aggiungi.apri();
   $('backup-btn').onclick = () => window.Backup.apri();
+  $('margini-btn').onclick = () => window.Ritaglio.apri();
 
   // ---------- avvio ----------
   if ('serviceWorker' in navigator) {

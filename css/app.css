@@ -189,3 +189,15 @@ main.quadrato .bk .im { aspect-ratio: 1 / 1; }
 main.quadrato { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
 /* Bordi della custodia del CD nel 3D */
 .custodia { background: linear-gradient(90deg, #2b2d31, #50545b 50%, #2b2d31); }
+
+/* Ritaglio dei margini bianchi */
+.rit-ant { position: relative; display: inline-block; line-height: 0; max-width: 100%; align-self: flex-start; }
+.rit-ant img { max-width: 100%; max-height: 150px; display: block; }
+.rit-ant.grande img { max-height: 320px; }
+.rit-ant { overflow: hidden; }
+/* la parte che resta e' incorniciata; quella che verra' tolta e' velata di rosso */
+.rit-box { position: absolute; outline: 2px solid #d22; box-shadow: 0 0 0 9999px rgba(220, 40, 40, .45); pointer-events: none; }
+.rit-griglia { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 12px; margin: 12px 0; }
+.rit-c { display: flex; flex-direction: column; gap: 4px; font-size: 13px; cursor: pointer; }
+.rit-c .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#ritaglio-copertina:not(:empty) { margin-top: 10px; }

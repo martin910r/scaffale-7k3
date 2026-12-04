@@ -40,6 +40,7 @@
       </select>
       <button id="aggiungi-btn" type="button" hidden>+ Aggiungi un libro</button>
       <button id="backup-btn" type="button" hidden>Backup</button>
+      <button id="margini-btn" type="button" hidden>Margini bianchi</button>
       <div class="seg" role="group" aria-label="Visualizzazione">
         <button id="vista-scaffale" type="button" aria-pressed="true">Scaffale</button>
         <button id="vista-lista" type="button" aria-pressed="false">Lista</button>
@@ -60,8 +61,9 @@
           <button id="v3d" type="button" aria-pressed="true">3D</button>
           <button id="vpiatta" type="button" aria-pressed="false">Piatta</button>
         </div>
-        <div class="row"><button id="cambia-copertina" type="button">Cambia copertina</button></div>
+        <div class="row"><button id="cambia-copertina" type="button">Cambia copertina</button><button id="ritaglia-copertina" type="button">Ritaglia margini bianchi</button><button id="torna-copertina" type="button" hidden>Torna alla precedente</button></div>
         <p id="origine-copertina" class="nota" hidden></p>
+        <div id="ritaglio-copertina"></div>
         <div id="scelta-copertina"></div>
       </div>
       <div class="meta" id="meta"></div>
@@ -71,6 +73,11 @@
   <dialog id="aggiungi" class="dialogo-stretto" aria-label="Aggiungi">
     <button class="x" id="ag-chiudi" type="button" aria-label="Chiudi">✕</button>
     <div class="corpo" id="ag-corpo"></div>
+  </dialog>
+
+  <dialog id="ritaglio" aria-label="Margini bianchi">
+    <button class="x" id="rit-chiudi" type="button" aria-label="Chiudi">✕</button>
+    <div class="corpo" id="rit-corpo"></div>
   </dialog>
 
   <dialog id="backup" class="dialogo-stretto" aria-label="Backup">
@@ -91,5 +98,6 @@
   <script src="js/aggiungi.js"></script>
   <script src="js/zip.js"></script>
   <script src="js/backup.js"></script>
+  <script src="js/ritaglio.js"></script>
 </body>
 </html>
