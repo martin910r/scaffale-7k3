@@ -26,7 +26,7 @@
 
   // Tutti i campi di tutti i tipi (una colonna per campo; nomi comuni per i campi condivisi).
   function campiTutti() {
-    const NOMI = { creators: 'Autore / Artista', publisher: 'Editore / Etichetta', ean: 'EAN / Codice a barre' };
+    const NOMI = { creators: 'Autore / Artista / Regia / Sviluppatore', publisher: 'Editore / Etichetta', ean: 'EAN / Codice a barre', title: 'Titolo', year: 'Anno', format: 'Formato' };
     const visti = new Map();
     window.Tipi.ATTIVI.forEach((t) => window.Tipi.di(t).campi.forEach((c) => {
       if (!visti.has(c.k)) visti.set(c.k, { k: c.k, l: NOMI[c.k] || c.l });
@@ -112,7 +112,7 @@
       }
       if (!Array.isArray(dati) || !dati.every((o) => o && o.id && o.type)) throw new Error('il file non contiene una libreria valida');
       analisi = { dati, copertine };
-      const libri = dati.filter((o) => o.type === 'Book' && !o.deleted).length;
+      const libri = dati.filter((o) => o.type === 'Book' && !o.deleted).length; // solo per il riepilogo
       const ora = window.Archivio.oggetti().length;
       $('bk-ripristino').innerHTML =
         `<p>Nel backup: <b>${dati.length}</b> oggetti (${libri} libri) e <b>${copertine.length}</b> copertine. In Dropbox ora: <b>${ora}</b> oggetti.</p>` +

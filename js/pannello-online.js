@@ -12,7 +12,7 @@
     const App = window.App;
     const { esc, norm, valore } = App;
     // Fonti e campi dipendono dal tipo dell'oggetto (libro, disco...).
-    const tipoDi = () => window.Tipi.di(opzioni.record().type);
+    const tipoDi = () => window.Tipi.di(window.Tipi.chiaveDi(opzioni.record()));
     const fonti = () => tipoDi().fonti();
     let el = null;
     let stato = { tipo: 'vuoto' };
@@ -88,21 +88,25 @@
 
       if (stato.tipo === 'candidati') {
         const L = stato.candidati;
-        let h = '<div class="online"><h3>Edizioni trovate per titolo</h3>';
+        const opera = fonti().soloTitolo;
+        let h = `<div class="online"><h3>${opera ? 'Risultati trovati per titolo' : 'Edizioni trovate per titolo'}</h3>`;
         if (stato.errori.length) h += `<p class="nota errore">${esc(stato.errori.join('; '))}</p>`;
         h += L.length
-          ? '<p class="nota">Scegli quella che corrisponde al tuo esemplare (guarda editore o etichetta, anno e copertina): poi ti propongo i dati da aggiungere, compreso il codice.</p>' +
+          ? (opera
+            ? '<p class="nota">Scegli quello giusto: poi ti propongo i dati da aggiungere. ' + esc(fonti().nomiFonti) + ' descrive l\'opera (il film, il gioco), non la tua edizione: codice a barre, editore del DVD e formato restano quelli che scrivi tu.</p>'
+            : '<p class="nota">Scegli quella che corrisponde al tuo esemplare (guarda editore o etichetta, anno e copertina): poi ti propongo i dati da aggiungere, compreso il codice.</p>') +
             L.map((c, i) => {
               const cop = c.miniatura ? `<img src="${esc(c.miniatura)}" alt="" loading="lazy">` : '<div class="senza">—</div>';
               const d = c.campi;
               return `<div class="cand">${cop}<div><b>${esc(d.title)}</b><br>` +
-                `<span>${esc(String(d.creators || '').split('\n').join(', '))}</span><br>` +
+                (c.dettaglio ? `<span>${esc(c.dettaglio)}</span><br>` : `<span>${esc(String(d.creators || '').split('\n').join(', '))}</span><br>`) +
+                (c.descrizione ? `<span class="nota">${esc(c.descrizione)}</span><br>` : '') +
                 `<span>${esc([d.publisher, d.year, d.pages ? d.pages + ' pagine' : '', d.format, d.language, c.paese].filter(Boolean).join(' · '))}</span><br>` +
-                `<span>${c.codice ? esc(tipoDi().etichettaCodice) + ' ' + esc(c.codice) : 'senza codice'}</span> <span class="fonte">da ${esc(c.fonti.join(', '))}</span> ` +
+                (fonti().soloTitolo ? '' : `<span>${c.codice ? esc(tipoDi().etichettaCodice) + ' ' + esc(c.codice) : 'senza codice'}</span> `) + `<span class="fonte">da ${esc(c.fonti.join(', '))}</span> ` +
                 `<a href="${esc(c.link)}" target="_blank" rel="noopener">scheda ↗</a>` +
                 `<div class="row"><button type="button" data-scegli="${i}">È questa</button></div></div></div>`;
             }).join('')
-          : '<p class="nota">Nessuna edizione trovata con questo titolo e autore. Controlla che siano scritti bene, oppure prova a mano:</p>';
+          : '<p class="nota">Nessun risultato con questo titolo. Controlla che sia scritto bene (prova anche il titolo originale), oppure cerca a mano:</p>';
         h += `<p class="nota">${linkGoogle(o)}</p></div>`;
         el.innerHTML = h;
         el.querySelectorAll('[data-scegli]').forEach((b) => { b.onclick = () => scegli(L[+b.dataset.scegli]); });
@@ -172,10 +176,11 @@
 
     async function cercaTitoloOra() {
       const o = opzioni.record();
-      stato = { tipo: 'attesa', testo: 'Ricerca per titolo e ' + (o.type === 'Book' ? 'autore' : 'artista') + ' su ' + fonti().nomiFonti + '…' };
+      stato = { tipo: 'attesa', testo: 'Ricerca per titolo su ' + fonti().nomiFonti + '…' };
       disegna();
       const r = await fonti().cercaPerTitolo({
-        titolo: o.title, autori: o.creators, editore: o.publisher, anno: valore(o, 'year'), lingua: valore(o, 'language')
+        titolo: o.title, autori: o.creators, editore: o.publisher, anno: valore(o, 'year'), lingua: valore(o, 'language'),
+        piattaforma: valore(o, 'platform'), annoOpera: valore(o, 'theatrical_year')
       });
       stato = { tipo: 'candidati', candidati: r.candidati, errori: r.errori };
     }
@@ -198,7 +203,7 @@
 
     return {
       monta(nuovo) { el = nuovo; disegna(); },
-      avvia() { return fonti().codici(opzioni.record()).length ? cercaCodice() : cercaTitolo(); },
+      avvia() { return !fonti().soloTitolo && fonti().codici(opzioni.record()).length ? cercaCodice() : cercaTitolo(); },
       cercaCodice,
       cercaTitolo,
       attivo: () => stato.tipo !== 'vuoto'

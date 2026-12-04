@@ -118,7 +118,7 @@
   async function controllaTutte() {
     const App = window.App;
     const tipo = App.tipo();
-    const L = window.Archivio.oggetti().filter((o) => o.type === tipo && !o.deleted && o.cover_file && window.Copertine.miniatura(o.id));
+    const L = window.Archivio.oggetti().filter((o) => window.Tipi.chiaveDi(o) === tipo && !o.deleted && o.cover_file && window.Copertine.miniatura(o.id));
     trovati = [];
     fermare = false;
     $('rit-avvia').disabled = true;

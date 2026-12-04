@@ -69,13 +69,15 @@
   }
 
   // ---------- elenco ----------
-  function libri() { return A.oggetti().filter((o) => o.type === tipo && !o.deleted); }
+  function libri() { return A.oggetti().filter((o) => T.chiaveDi(o) === tipo && !o.deleted); }
 
   // Selettore del tipo (Libri, Musica...) con il numero di oggetti.
   function disegnaTipi() {
     const conta = {};
-    A.oggetti().forEach((o) => { if (!o.deleted) conta[o.type] = (conta[o.type] || 0) + 1; });
-    $('tipi').innerHTML = T.ATTIVI.map((k) => `<button type="button" data-tipo="${k}" aria-pressed="${k === tipo}">${esc(T.di(k).nome)} <span>${conta[k] || 0}</span></button>`).join('');
+    A.oggetti().forEach((o) => { if (!o.deleted) { const k = T.chiaveDi(o); conta[k] = (conta[k] || 0) + 1; } });
+    // "Altro" compare solo se contiene qualcosa.
+    if (tipo === 'Other' && !conta.Other) { tipo = 'Book'; localStorage.setItem(CHIAVE_TIPO, tipo); }
+    $('tipi').innerHTML = T.ATTIVI.filter((k) => k !== 'Other' || conta.Other).map((k) => `<button type="button" data-tipo="${k}" aria-pressed="${k === tipo}">${esc(T.di(k).nome)} <span>${conta[k] || 0}</span></button>`).join('');
     $('tipi').querySelectorAll('[data-tipo]').forEach((b) => {
       b.onclick = () => {
         if (b.dataset.tipo === tipo) return;
@@ -95,7 +97,7 @@
     const s = $('ordina').value;
     const f = $('filtra').value;
     const L = libri().filter((o) =>
-      (!q || norm([o.title, autori(o), o.publisher, o.isbn, o.ean, o.type === 'Music' ? valore(o, 'tracks') : ''].join(' ')).includes(q)) &&
+      (!q || norm([o.title, autori(o), o.publisher, o.isbn, o.ean, o.type === 'Music' ? valore(o, 'tracks') : '', o.type === 'Movie' ? valore(o, 'actors') : '', o.type === 'VideoGame' ? valore(o, 'platform') : ''].join(' ')).includes(q)) &&
       (f === '' || (f === 'l' && prestato(o)) || (f === 'r' && regalo(o)) || (f === 's' && firmato(o))));
     const confronta = (a, b) => a.localeCompare(b, 'it', { sensitivity: 'base' });
     if (s === 'a') L.sort((x, y) => confronta(autori(x) || '~', autori(y) || '~') || confronta(x.title || '', y.title || ''));
@@ -113,10 +115,10 @@
   }
 
   function render() {
+    disegnaTipi(); // prima di tutto: puo' cambiare il tipo attivo (es. "Altro" vuoto)
     const L = elencoFiltrato();
     const t = tipoAttuale();
     $('conteggio').textContent = L.length + ' ' + (L.length === 1 ? t.uno : t.molti);
-    disegnaTipi();
     const g = $('elenco');
     if (vista === 'l') {
       g.className = 'lst';
@@ -211,14 +213,16 @@
       return;
     }
     let H = 300;
-    const cd = (T.di(o.type).forma === 'cd');
-    // CD: custodia quadrata (14,2 x 12,5 cm, spessore circa 1 cm); libro: proporzioni della copertina.
-    let W = inf.px ? H * inf.px[0] / inf.px[1] : (cd ? H : 200);
+    const forma = T.di(T.chiaveDi(o)).forma;
+    const cd = forma === 'cd' || forma === 'dvd';
+    // Custodie: CD quadrata (14,2 x 12,5 cm, spessore ~1 cm), DVD 13,5 x 19 cm (spessore ~1,4 cm);
+    // libro: proporzioni della copertina e spessore reale se plausibile.
+    let W = inf.px ? H * inf.px[0] / inf.px[1] : (forma === 'cd' ? H : (forma === 'dvd' ? H * 0.71 : 200));
     // Spessore dalle misure reali solo se plausibili, altrimenti un valore tipico.
     const h = Number(valore(o, 'height_cm'));
     const d = Number(valore(o, 'depth_cm'));
     const plausibile = h >= 10 && h <= 60 && d >= 0.2 && d <= 15 && d < h / 2;
-    let D = cd ? H * 0.07 : (plausibile ? Math.min(Math.max(H * d / h, 6), 90) : Math.max(H * 0.09, 16));
+    let D = cd ? H * (forma === 'dvd' ? 0.075 : 0.07) : (plausibile ? Math.min(Math.max(H * d / h, 6), 90) : Math.max(H * 0.09, 16));
     const lato = cd ? 'custodia' : 'carta';
     const sw = st.clientWidth || 360;
     const s = Math.min(1, 0.86 * sw / Math.hypot(W, D), 340 / H);
@@ -305,8 +309,8 @@
   function sceltaPer(id) {
     if (!sceltaCop.has(id)) {
       const s = window.SceltaCopertine.crea({
-        dati: () => { const o = A.trova(id); const t = T.di(o.type); return { titolo: o.title, autori: o.creators, codici: t.fonti().codici(o), amazon: t.amazon }; },
-        cercaCopertine: () => { const o = A.trova(id); return T.di(o.type).fonti().copertinePer(o); },
+        dati: () => { const o = A.trova(id); const t = T.di(T.chiaveDi(o)); return { titolo: o.title, autori: o.creators, codici: t.fonti().codici(o), amazon: t.amazon }; },
+        cercaCopertine: () => { const o = A.trova(id); return T.di(T.chiaveDi(o)).fonti().copertinePer(o); },
         attuale: async () => {
           const o = A.trova(id);
           const url = grandi.get(id) || (o.cover_file ? await C.originale(o) : null);
@@ -342,7 +346,7 @@
       : (!navigator.onLine ? 'Sei offline: sola consultazione.' : '');
     $('meta').innerHTML =
       `<h2>${esc(o.title)}</h2><p>${esc(autori(o))}</p>` +
-      `<div class="fl">${righe}</div>` +
+      `<div class="fl">${inModifica ? selettoreTipo(o) : ''}${righe}</div>` +
       (inModifica ? '' : `<div class="row"><button id="modifica" type="button"${dis}>Modifica</button>` +
           `<button id="cerca-online" type="button"${dis}>Cerca dati online</button></div>`) +
       (perche ? `<p class="nota">${esc(perche)}</p>` : '') +
@@ -417,9 +421,18 @@
     else $('scelta-copertina').innerHTML = '';
   }
 
+  // In modifica: per spostare un oggetto finito nella sezione sbagliata (es. un DVD registrato come CD).
+  function selettoreTipo(o) {
+    const ora = T.chiaveDi(o);
+    const scelte = T.ATTIVI.filter((k) => k !== 'Other' || ora === 'Other');
+    return '<label for="f__tipo">Tipo</label><select id="f__tipo">' +
+      scelte.map((k) => `<option value="${k}"${k === ora ? ' selected' : ''}>${esc(T.di(k).nome)}</option>`).join('') + '</select>';
+  }
+
   function salvaCampi() {
     const o = A.trova(cur);
     const cambi = {};
+    const nuovoTipo = $('f__tipo') ? $('f__tipo').value : T.chiaveDi(o);
     for (const c of campiDi(o)) {
       const el = $('f_' + c.k);
       let v = el.value.trim();
@@ -435,6 +448,11 @@
       const prima = valore(o, c.k);
       const vuoto = (x) => x == null || x === '';
       if (!(vuoto(prima) && vuoto(v)) && String(prima) !== String(v)) cambi[c.k] = v;
+    }
+    if (nuovoTipo !== T.chiaveDi(o)) {
+      // I campi dell'altro tipo si vedono dopo il salvataggio; i valori gia' scritti restano.
+      cambi.type = nuovoTipo;
+      messaggio('Spostato in ' + T.di(nuovoTipo).nome + '.', 'ok');
     }
     inModifica = false;
     // Un campo riscritto a mano non viene piu' da una fonte online.

@@ -39,7 +39,7 @@
   }
 
   // Fonti e campi dipendono dal tipo (libro, disco...).
-  const tipoB = () => window.Tipi.di(bozza.type);
+  const tipoB = () => window.Tipi.di(window.Tipi.chiaveDi(bozza));
   const F = () => tipoB().fonti();
   const campi = () => window.Tipi.campiDi(bozza);
 
@@ -100,7 +100,7 @@
     const f = F();
     const miei = f.codici(bozza);
     const el = $('ag-doppione');
-    const gia = miei.length ? window.Archivio.oggetti().find((o) => o.type === bozza.type && !o.deleted && f.codici(o).some((x) => miei.includes(x))) : null;
+    const gia = miei.length ? window.Archivio.oggetti().find((o) => window.Tipi.chiaveDi(o) === window.Tipi.chiaveDi(bozza) && !o.deleted && f.codici(o).some((x) => miei.includes(x))) : null;
     el.innerHTML = gia ? `Attenzione: questo codice è già nella tua libreria: <b>${esc(gia.title)}</b> <button type="button" id="ag-apri">Apri</button>` : '';
     el.hidden = !gia;
     if (gia) $('ag-apri').onclick = () => { chiudi(); window.App.apri(gia.id); };
@@ -233,7 +233,7 @@
     if (!bozza.title) { messaggio('Il titolo è obbligatorio.', 'errore'); $('ag_title').focus(); return; }
     if (controllaDoppione() && !confirm('Questo codice è già nella libreria. Aggiungere comunque un altro esemplare?')) return;
     const n = App.norm;
-    const stesso = window.Archivio.oggetti().find((o) => o.type === bozza.type && !o.deleted && n(o.title) === n(bozza.title) && n(App.autori(o)) === n(bozza.creators.split('\n').join(', ')));
+    const stesso = window.Archivio.oggetti().find((o) => window.Tipi.chiaveDi(o) === window.Tipi.chiaveDi(bozza) && !o.deleted && n(o.title) === n(bozza.title) && n(App.autori(o)) === n(bozza.creators.split('\n').join(', ')));
     if (stesso && !confirm('Esiste già "' + stesso.title + '" dello stesso autore. Aggiungere comunque?')) return;
 
     const bottone = $('ag-salva');
