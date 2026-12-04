@@ -507,7 +507,7 @@
 
   // ---------- avvio ----------
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js', { scope: './' }).catch((e) => console.warn('Service worker non registrato:', e));
+    navigator.serviceWorker.register('sw.js', { scope: './', updateViaCache: 'none' }).catch((e) => console.warn('Service worker non registrato:', e));
   }
 
   (async function avvio() {

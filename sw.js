@@ -2,7 +2,7 @@
 // Quando cambi i file dell'app, aumenta VERSIONE cosi' i dispositivi scaricano la nuova copia.
 // I dati (library.json) e le copertine stanno in cache separate ('libreria-dati', 'libreria-copertine')
 // gestite dall'app: qui non vanno mai cancellate.
-const VERSIONE = 'libreria-v9';
+const VERSIONE = 'libreria-v10';
 
 const FILE_APP = [
   './',
@@ -50,7 +50,8 @@ self.addEventListener('fetch', (evento) => {
 
   // Rete prima, copia locale se offline: cosi' le modifiche all'app arrivano subito.
   evento.respondWith(
-    fetch(richiesta)
+    // no-cache: chiede sempre al server se il file e' cambiato (GitHub Pages altrimenti lo riusa fino a 10 minuti).
+    fetch(richiesta, { cache: 'no-cache' })
       .then((risposta) => {
         if (risposta.ok && !url.search) {
           const copia = risposta.clone();
