@@ -38,12 +38,19 @@
     return r ? r.blob() : null;
   }
 
-  function nuovaBozza() {
-    return {
-      id: '', type: 'Book', title: '', creators: '', publisher: '', year: null, format: '', language: '', pages: null,
-      edition: '', isbn: '', ean: '', genre: '', height_cm: null, width_cm: null, depth_cm: null, weight_g: null,
+  // Fonti e campi dipendono dal tipo (libro, disco...).
+  const tipoB = () => window.Tipi.di(bozza.type);
+  const F = () => tipoB().fonti();
+  const campi = () => window.Tipi.campiDi(bozza);
+
+  function nuovaBozza(tipo) {
+    const b = {
+      id: '', type: tipo || 'Book', title: '', creators: '', publisher: '', isbn: '', ean: '',
+      height_cm: null, width_cm: null, depth_cm: null, weight_g: null,
       notes: '', signed: false, cover_file: null, cover_custom: false, gift: null, loan: null, raw: {}, fonti: {}
     };
+    window.Tipi.campiDi(b).forEach((c) => { if (!(c.k in b)) b[c.k] = c.num ? null : ''; });
+    return b;
   }
 
   function messaggio(t, tipo) {
@@ -55,8 +62,7 @@
 
   // ---------- modulo <-> bozza ----------
   function leggiModulo() {
-    const { CAMPI } = window.App;
-    CAMPI.forEach((c) => {
+    campi().forEach((c) => {
       const el = $('ag_' + c.k);
       if (!el) return;
       let v = el.value.trim();
@@ -72,8 +78,8 @@
   }
 
   function scriviModulo() {
-    const { CAMPI, esc } = window.App;
-    CAMPI.forEach((c) => {
+    const { esc } = window.App;
+    campi().forEach((c) => {
       $('ag_' + c.k).value = bozza[c.k] == null ? '' : String(bozza[c.k]);
       $('ag_f_' + c.k).innerHTML = bozza.fonti[c.k] ? `<span class="fonte">da ${esc(bozza.fonti[c.k])}</span>` : '';
     });
@@ -82,12 +88,8 @@
 
   // Il codice scritto o scansionato riempie ISBN (10 cifre) ed EAN (13 cifre).
   function usaCodice(testo) {
-    const F = window.Fonti;
-    const c = F.pulisci(testo);
-    if (!c) return;
-    const tredici = F.codici({ isbn: c, ean: '' })[0] || F.codici({ isbn: '', ean: c })[0];
-    if (tredici) Object.assign(bozza, F.campiCodice(tredici));
-    else bozza.ean = c;
+    if (!String(testo || '').replace(/\D/g, '')) return;
+    Object.assign(bozza, F().daCodice(testo));
     scriviModulo();
     controllaDoppione();
     if (scelta && navigator.onLine) scelta.cercaOnline();
@@ -95,10 +97,10 @@
 
   function controllaDoppione() {
     const { esc } = window.App;
-    const F = window.Fonti;
-    const miei = F.codici(bozza);
+    const f = F();
+    const miei = f.codici(bozza);
     const el = $('ag-doppione');
-    const gia = miei.length ? window.Archivio.oggetti().find((o) => o.type === 'Book' && !o.deleted && F.codici(o).some((x) => miei.includes(x))) : null;
+    const gia = miei.length ? window.Archivio.oggetti().find((o) => o.type === bozza.type && !o.deleted && f.codici(o).some((x) => miei.includes(x))) : null;
     el.innerHTML = gia ? `Attenzione: questo codice è già nella tua libreria: <b>${esc(gia.title)}</b> <button type="button" id="ag-apri">Apri</button>` : '';
     el.hidden = !gia;
     if (gia) $('ag-apri').onclick = () => { chiudi(); window.App.apri(gia.id); };
@@ -132,7 +134,7 @@
       await v.play();
       inScansione = true;
       $('ag-scansiona').textContent = 'Ferma fotocamera';
-      messaggio('Inquadra il codice a barre sul retro del libro…');
+      messaggio('Inquadra il codice a barre sul retro…');
       const giro = async () => {
         if (!inScansione) return;
         try {
@@ -167,8 +169,8 @@
       await scelta.aggiungiImmagine(f, 'Foto dal telefono');
       $('ag-lens').hidden = !navigator.onLine;
       messaggio(navigator.onLine
-        ? 'Foto aggiunta alle copertine. Puoi usarla come copertina, o inviarla a Google Lens per riconoscere il libro.'
-        : 'Foto aggiunta: verrà salvata in coda insieme al libro.');
+        ? 'Foto aggiunta alle copertine. Puoi usarla come copertina, o inviarla a Google Lens per riconoscerlo.'
+        : 'Foto aggiunta: verrà salvata in coda insieme ai dati.');
     } catch (x) { messaggio('Foto non leggibile.', 'errore'); }
   }
 
@@ -193,9 +195,9 @@
     leggiModulo();
     if (!navigator.onLine) { messaggio('Sei offline: la ricerca online sarà possibile quando torna la rete.', 'errore'); return; }
     const codice = $('ag-codice').value.trim();
-    if (codice && !window.Fonti.codici(bozza).length) usaCodice(codice);
-    if (!window.Fonti.codici(bozza).length && !bozza.title) {
-      messaggio('Scrivi il codice (ISBN/EAN) oppure almeno il titolo, poi premi "Cerca online".', 'errore');
+    if (codice && !F().codici(bozza).length) usaCodice(codice);
+    if (!F().codici(bozza).length && !bozza.title) {
+      messaggio('Scrivi il codice oppure almeno il titolo, poi premi "Cerca online".', 'errore');
       return;
     }
     messaggio('');
@@ -207,7 +209,7 @@
   async function salvaInCoda() {
     leggiModulo();
     const codice = $('ag-codice').value.trim();
-    if (codice && !window.Fonti.codici(bozza).length && !bozza.ean) usaCodice(codice);
+    if (codice && !F().codici(bozza).length && !bozza.ean) usaCodice(codice);
     if (!bozza.title && !bozza.isbn && !bozza.ean) { messaggio('Scrivi almeno il titolo o il codice.', 'errore'); return; }
     const id = voceCoda || ('q' + Date.now());
     const cop = scelta.scelta();
@@ -231,7 +233,7 @@
     if (!bozza.title) { messaggio('Il titolo è obbligatorio.', 'errore'); $('ag_title').focus(); return; }
     if (controllaDoppione() && !confirm('Questo codice è già nella libreria. Aggiungere comunque un altro esemplare?')) return;
     const n = App.norm;
-    const stesso = window.Archivio.oggetti().find((o) => o.type === 'Book' && !o.deleted && n(o.title) === n(bozza.title) && n(App.autori(o)) === n(bozza.creators.split('\n').join(', ')));
+    const stesso = window.Archivio.oggetti().find((o) => o.type === bozza.type && !o.deleted && n(o.title) === n(bozza.title) && n(App.autori(o)) === n(bozza.creators.split('\n').join(', ')));
     if (stesso && !confirm('Esiste già "' + stesso.title + '" dello stesso autore. Aggiungere comunque?')) return;
 
     const bottone = $('ag-salva');
@@ -252,7 +254,7 @@
         nuovo.cover_file = 'covers/' + nuovo.id + '.jpg';
         await window.Dropbox.carica('/' + nuovo.cover_file, j.blob, null);
         nuovo.cover_source = cop.fonte;
-        nuovo.cover_custom = cop.fonte !== 'Open Library';
+        nuovo.cover_custom = !['Open Library', 'Cover Art Archive'].includes(cop.fonte);
       }
       const o = window.Archivio.aggiungi(nuovo);
       if (voceCoda) await togliDaCoda(voceCoda);
@@ -282,25 +284,27 @@
           `<button type="button" data-togli="${esc(x.id)}">Togli</button></div>`).join('')
       : '';
     el.querySelectorAll('[data-togli]').forEach((b) => {
-      b.onclick = async () => { if (confirm('Togliere questo libro dalla coda?')) { await togliDaCoda(b.dataset.togli); elencoCoda(); } };
+      b.onclick = async () => { if (confirm('Togliere dalla coda?')) { await togliDaCoda(b.dataset.togli); elencoCoda(); } };
     });
   }
 
   // idCoda: se indicato, riapre un libro preparato offline.
   async function apri(idCoda) {
-    const { CAMPI, esc } = window.App;
+    const { esc } = window.App;
     const online = navigator.onLine;
-    bozza = nuovaBozza();
     foto = null;
     const voce = idCoda ? coda().find((x) => x.id === idCoda) : null;
+    bozza = nuovaBozza(voce ? (voce.bozza.type || 'Book') : window.App.tipo());
+    const CAMPI = campi();
+    const t = tipoB();
     voceCoda = voce ? voce.id : null;
     if (voce) Object.assign(bozza, voce.bozza, { fonti: Object.assign({}, voce.bozza.fonti) });
 
     $('ag-corpo').innerHTML =
-      `<h2>${voce ? 'Completa e aggiungi' : 'Aggiungi un libro'}</h2>` +
+      `<h2>${voce ? 'Completa e aggiungi' : 'Aggiungi ' + esc(t.articolo)}</h2>` +
       (online ? '' : '<p class="nota errore">Sei offline: compila quello che vuoi e premi "Salva in coda". Quando torna la rete lo ritroverai in alto, da completare e confermare.</p>') +
       (voce ? `<p class="nota">Preparato offline il ${esc(new Date(voce.quando).toLocaleString('it-IT'))}.</p>` : '') +
-      '<div class="row" style="margin-top:0"><input id="ag-codice" placeholder="ISBN / codice a barre" inputmode="numeric" autocomplete="off">' +
+      `<div class="row" style="margin-top:0"><input id="ag-codice" placeholder="${bozza.type === 'Book' ? 'ISBN / codice a barre' : 'Codice a barre'}" inputmode="numeric" autocomplete="off">` +
       '<button type="button" id="ag-scansiona">Scansiona codice a barre</button></div>' +
       '<video id="ag-video" hidden playsinline muted></video>' +
       '<p id="ag-doppione" class="nota errore" hidden></p>' +
@@ -310,7 +314,7 @@
       '<p id="ag-msg" class="nota" role="status"></p>' +
       '<div id="ag-online"></div>' +
       '<div class="fl">' + CAMPI.map((c) => `<label for="ag_${c.k}">${esc(c.l)}</label><div>` +
-        (c.area ? `<textarea id="ag_${c.k}" rows="2"${c.aiuto ? ` placeholder="${esc(c.aiuto)}"` : ''}></textarea>`
+        (c.area ? `<textarea id="ag_${c.k}" rows="${c.lungo ? 8 : 2}"${c.aiuto ? ` placeholder="${esc(c.aiuto)}"` : ''}></textarea>`
           : `<input id="ag_${c.k}"${c.num ? ' inputmode="decimal"' : ''}>`) + `<span id="ag_f_${c.k}"></span></div>`).join('') + '</div>' +
       '<label class="chk"><input type="checkbox" id="ag-firmato"> Firmato</label>' +
       '<div id="ag-cop"></div>' +
@@ -321,11 +325,12 @@
     pannello = window.PannelloOnline.crea({
       record: () => bozza,
       applica: (cambi) => { Object.assign(bozza, cambi); scriviModulo(); controllaDoppione(); if (scelta) scelta.cercaOnline(); },
-      copertineTrovate: (ids) => scelta.aggiungiOpenLibrary(ids)
+      copertineTrovate: (urls, fonte) => scelta.aggiungiUrl(urls, fonte)
     });
     pannello.monta($('ag-online'));
     scelta = window.SceltaCopertine.crea({
-      dati: () => { leggiModulo(); return { titolo: bozza.title, autori: bozza.creators, codici: window.Fonti.codici(bozza) }; },
+      dati: () => { leggiModulo(); return { titolo: bozza.title, autori: bozza.creators, codici: F().codici(bozza), amazon: tipoB().amazon }; },
+      cercaCopertine: () => F().copertinePer(bozza),
       attuale: null,
       senzaConferma: true,
       conferma: async () => {}
@@ -343,7 +348,7 @@
     if ($('ag-cerca')) $('ag-cerca').onclick = cercaOnline;
     $('ag-salva').onclick = salva;
     if ($('ag-scarta')) $('ag-scarta').onclick = async () => {
-      if (!confirm('Togliere questo libro dalla coda senza aggiungerlo?')) return;
+      if (!confirm('Togliere dalla coda senza aggiungerlo alla libreria?')) return;
       await togliDaCoda(voceCoda);
       chiudi();
     };
@@ -359,7 +364,7 @@
       if (online) {
         controllaDoppione();
         messaggio('Cerco online i dati mancanti: non cambio nulla di quello che hai scritto senza il tuo clic.');
-        if (window.Fonti.codici(bozza).length || bozza.title) pannello.avvia();
+        if (F().codici(bozza).length || bozza.title) pannello.avvia();
       }
     }
   }

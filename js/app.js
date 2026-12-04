@@ -8,42 +8,13 @@
   const A = window.Archivio;
   const C = window.Copertine;
 
-  // Campi modificabili. I campi non ancora "normalizzati" si leggono dai dati originali dell'export (raw)
-  // finche' non vengono modificati: la modifica si salva a parte, raw resta intatto.
-  const CAMPI = [
-    { k: 'title', l: 'Titolo' },
-    { k: 'creators', l: 'Autore', area: true, aiuto: 'un autore per riga' },
-    { k: 'publisher', l: 'Editore' },
-    { k: 'year', l: 'Anno', num: true },
-    { k: 'format', l: 'Formato' },
-    { k: 'language', l: 'Lingua' },
-    { k: 'pages', l: 'Pagine', num: true },
-    { k: 'edition', l: 'Edizione' },
-    { k: 'isbn', l: 'ISBN' },
-    { k: 'ean', l: 'EAN' },
-    { k: 'genre', l: 'Genere' },
-    { k: 'height_cm', l: 'Altezza (cm)', num: true },
-    { k: 'depth_cm', l: 'Spessore (cm)', num: true },
-    { k: 'notes', l: 'Note', area: true }
-  ];
-
-  function dalRaw(o, k) {
-    const r = o.raw || {};
-    switch (k) {
-      case 'year': { const m = String(r.publishDate || '').match(/^(\d{4})/); return m ? Number(m[1]) : null; }
-      case 'pages': { const n = parseInt(r.pages, 10); return n > 0 ? n : null; }
-      case 'format': return r.formatSingularString || '';
-      case 'language': {
-        const righe = String(r.languagesCompositeString || '').split('\n').filter(Boolean);
-        if (!righe.length) return '';
-        const pubblicata = righe.find((x) => x.includes('(Published)')) || righe[0];
-        return pubblicata.replace(/\s*\([^)]*\)\s*$/, '');
-      }
-      case 'edition': return r.editionsCompositeString || '';
-      case 'genre': return String(r.genresCompositeString || '').split('\n').filter(Boolean).join(', ');
-      default: return '';
-    }
-  }
+  // Tipi di oggetto (libri, musica...): campi e valori dall'export originale sono in tipi.js.
+  const T = window.Tipi;
+  const CHIAVE_TIPO = 'libreria.tipo';
+  let tipo = T.ATTIVI.includes(localStorage.getItem(CHIAVE_TIPO)) ? localStorage.getItem(CHIAVE_TIPO) : 'Book';
+  const tipoAttuale = () => T.di(tipo);
+  const campiDi = (o) => T.campiDi(o);
+  const dalRaw = T.dalRaw;
   const valore = (o, k) => (Object.prototype.hasOwnProperty.call(o, k) ? o[k] : dalRaw(o, k));
   const autori = (o) => String(valore(o, 'creators') || '').split('\n').map((s) => s.trim()).filter(Boolean).join(', ');
   const prestato = (o) => !!(o.loan && o.loan.is_loaned);
@@ -78,7 +49,7 @@
     const mostra = c.length && modalita === 'dropbox' && navigator.onLine && db.collegato();
     el.hidden = !mostra;
     if (!mostra) { el.innerHTML = ''; return; }
-    el.innerHTML = `Libri preparati offline da completare (${c.length}): ` +
+    el.innerHTML = `Preparati offline da completare (${c.length}): ` +
       c.map((x) => `<button type="button" data-coda="${esc(x.id)}">${esc(x.etichetta)}</button>`).join(' ');
     el.querySelectorAll('[data-coda]').forEach((b) => { b.onclick = () => window.Aggiungi.apri(b.dataset.coda); });
   }
@@ -97,14 +68,33 @@
   }
 
   // ---------- elenco ----------
-  function libri() { return A.oggetti().filter((o) => o.type === 'Book' && !o.deleted); }
+  function libri() { return A.oggetti().filter((o) => o.type === tipo && !o.deleted); }
+
+  // Selettore del tipo (Libri, Musica...) con il numero di oggetti.
+  function disegnaTipi() {
+    const conta = {};
+    A.oggetti().forEach((o) => { if (!o.deleted) conta[o.type] = (conta[o.type] || 0) + 1; });
+    $('tipi').innerHTML = T.ATTIVI.map((k) => `<button type="button" data-tipo="${k}" aria-pressed="${k === tipo}">${esc(T.di(k).nome)} <span>${conta[k] || 0}</span></button>`).join('');
+    $('tipi').querySelectorAll('[data-tipo]').forEach((b) => {
+      b.onclick = () => {
+        if (b.dataset.tipo === tipo) return;
+        tipo = b.dataset.tipo;
+        localStorage.setItem(CHIAVE_TIPO, tipo);
+        $('cerca').value = '';
+        render();
+        avviaCopertine();
+      };
+    });
+    $('cerca').placeholder = tipoAttuale().cerca;
+    $('aggiungi-btn').textContent = '+ Aggiungi ' + tipoAttuale().articolo;
+  }
 
   function elencoFiltrato() {
     const q = norm($('cerca').value.trim());
     const s = $('ordina').value;
     const f = $('filtra').value;
     const L = libri().filter((o) =>
-      (!q || norm([o.title, autori(o), o.publisher, o.isbn, o.ean].join(' ')).includes(q)) &&
+      (!q || norm([o.title, autori(o), o.publisher, o.isbn, o.ean, o.type === 'Music' ? valore(o, 'tracks') : ''].join(' ')).includes(q)) &&
       (f === '' || (f === 'l' && prestato(o)) || (f === 'r' && regalo(o)) || (f === 's' && firmato(o))));
     const confronta = (a, b) => a.localeCompare(b, 'it', { sensitivity: 'base' });
     if (s === 'a') L.sort((x, y) => confronta(autori(x) || '~', autori(y) || '~') || confronta(x.title || '', y.title || ''));
@@ -123,7 +113,9 @@
 
   function render() {
     const L = elencoFiltrato();
-    $('conteggio').textContent = L.length + (L.length === 1 ? ' libro' : ' libri');
+    const t = tipoAttuale();
+    $('conteggio').textContent = L.length + ' ' + (L.length === 1 ? t.uno : t.molti);
+    disegnaTipi();
     const g = $('elenco');
     if (vista === 'l') {
       g.className = 'lst';
@@ -134,7 +126,7 @@
           `<span>${esc(valore(o, 'year') || '')}</span><span>${esc(etichette(o).join(' · '))}</span></button>`;
       }).join('');
     } else {
-      g.className = '';
+      g.className = t.forma === 'cd' ? 'quadrato' : '';
       g.innerHTML = L.map((o) => {
         const m = C.miniatura(o.id);
         return `<button class="bk" data-id="${esc(o.id)}"><div class="im" data-cop="${esc(o.id)}">` +
@@ -218,12 +210,15 @@
       return;
     }
     let H = 300;
-    let W = inf.px ? H * inf.px[0] / inf.px[1] : 200;
+    const cd = (T.di(o.type).forma === 'cd');
+    // CD: custodia quadrata (14,2 x 12,5 cm, spessore circa 1 cm); libro: proporzioni della copertina.
+    let W = inf.px ? H * inf.px[0] / inf.px[1] : (cd ? H : 200);
     // Spessore dalle misure reali solo se plausibili, altrimenti un valore tipico.
     const h = Number(valore(o, 'height_cm'));
     const d = Number(valore(o, 'depth_cm'));
     const plausibile = h >= 10 && h <= 60 && d >= 0.2 && d <= 15 && d < h / 2;
-    let D = plausibile ? Math.min(Math.max(H * d / h, 6), 90) : Math.max(H * 0.09, 16);
+    let D = cd ? H * 0.07 : (plausibile ? Math.min(Math.max(H * d / h, 6), 90) : Math.max(H * 0.09, 16));
+    const lato = cd ? 'custodia' : 'carta';
     const sw = st.clientWidth || 360;
     const s = Math.min(1, 0.86 * sw / Math.hypot(W, D), 340 / H);
     W *= s; D *= s; H *= s;
@@ -237,9 +232,9 @@
       `<div style="width:${W}px;height:${H}px;background:${k};transform:rotateY(180deg) translateZ(${D / 2}px)"></div>` +
       `<div class="dorso" style="width:${D}px;height:${H}px;background:${k};left:${(W - D) / 2}px;transform:rotateY(-90deg) translateZ(${W / 2}px)">` +
       `<span style="color:${testo};max-height:${H - 20}px">${esc(o.title)}</span></div>` +
-      `<div class="carta" style="width:${D}px;height:${H}px;left:${(W - D) / 2}px;transform:rotateY(90deg) translateZ(${W / 2}px)"></div>` +
-      `<div class="carta" style="width:${W}px;height:${D}px;top:${(H - D) / 2}px;transform:rotateX(90deg) translateZ(${H / 2}px)"></div>` +
-      `<div class="carta" style="width:${W}px;height:${D}px;top:${(H - D) / 2}px;transform:rotateX(-90deg) translateZ(${H / 2}px)"></div></div>`;
+      `<div class="${lato}" style="width:${D}px;height:${H}px;left:${(W - D) / 2}px;transform:rotateY(90deg) translateZ(${W / 2}px)"></div>` +
+      `<div class="${lato}" style="width:${W}px;height:${D}px;top:${(H - D) / 2}px;transform:rotateX(90deg) translateZ(${H / 2}px)"></div>` +
+      `<div class="${lato}" style="width:${W}px;height:${D}px;top:${(H - D) / 2}px;transform:rotateX(-90deg) translateZ(${H / 2}px)"></div></div>`;
   }
 
   function testoCampo(o, c) {
@@ -256,7 +251,7 @@
       pannelli.set(id, window.PannelloOnline.crea({
         record: () => A.trova(id),
         applica: (cambi) => { A.modifica(id, cambi); if (cur === id) { meta(); disegna(); } render(); },
-        copertineTrovate: (ids) => { const s = sceltaCop.get(id); if (s) s.aggiungiOpenLibrary(ids); }
+        copertineTrovate: (urls, fonte) => { const s = sceltaCop.get(id); if (s) s.aggiungiUrl(urls, fonte); }
       }));
     }
     return pannelli.get(id);
@@ -265,7 +260,8 @@
   function sceltaPer(id) {
     if (!sceltaCop.has(id)) {
       const s = window.SceltaCopertine.crea({
-        dati: () => { const o = A.trova(id); return { titolo: o.title, autori: o.creators, codici: window.Fonti.codici(o) }; },
+        dati: () => { const o = A.trova(id); const t = T.di(o.type); return { titolo: o.title, autori: o.creators, codici: t.fonti().codici(o), amazon: t.amazon }; },
+        cercaCopertine: () => { const o = A.trova(id); return T.di(o.type).fonti().copertinePer(o); },
         attuale: async () => {
           const o = A.trova(id);
           const url = grandi.get(id) || (o.cover_file ? await C.originale(o) : null);
@@ -299,14 +295,14 @@
     const o = A.trova(cur);
     if (!o) return;
     const puo = modificabile();
-    const righe = CAMPI.map((c) => {
+    const righe = campiDi(o).map((c) => {
       const fonte = o.fonti && o.fonti[c.k];
       if (!inModifica) return `<label>${esc(c.l)}</label><div class="v">${esc(testoCampo(o, c))}` +
         (fonte ? ` <span class="fonte">da ${esc(fonte)}</span>` : '') + '</div>';
       const v = valore(o, c.k);
       const testo = v == null ? '' : String(v);
       return `<label for="f_${c.k}">${esc(c.l)}</label>` + (c.area
-        ? `<textarea id="f_${c.k}" data-k="${c.k}" rows="${c.k === 'notes' ? 4 : 2}"${c.aiuto ? ` placeholder="${esc(c.aiuto)}"` : ''}>${esc(testo)}</textarea>`
+        ? `<textarea id="f_${c.k}" data-k="${c.k}" rows="${c.lungo ? 12 : (c.k === 'notes' ? 4 : 2)}"${c.aiuto ? ` placeholder="${esc(c.aiuto)}"` : ''}>${esc(testo)}</textarea>`
         : `<input id="f_${c.k}" data-k="${c.k}" value="${esc(testo)}"${c.num ? ' inputmode="decimal"' : ''}>`);
     }).join('');
     const loan = o.loan || {};
@@ -332,7 +328,7 @@
       (o.modified_at ? `<p class="nota">Ultima modifica: ${esc(new Date(o.modified_at).toLocaleString('it-IT'))}</p>` : '') +
       (inModifica
         ? '<div class="azioni-fisse"><button id="salva" type="button" class="primario">Salva</button><button id="annulla" type="button">Annulla</button></div>'
-        : `<div class="sec"><div class="row"><button id="elimina" type="button"${dis}>Elimina libro</button></div></div>`);
+        : `<div class="sec"><div class="row"><button id="elimina" type="button"${dis}>Elimina</button></div></div>`);
     copertinaUI(o, puo);
 
     const id = o.id;
@@ -354,11 +350,11 @@
       p.monta($('online'));
       $('cerca-online').onclick = () => p.avvia();
       $('elimina').onclick = () => {
-        if (!confirm('Eliminare "' + o.title + '" dalla libreria?\nIl libro viene solo segnato come eliminato: i dati e la copertina restano in Dropbox.')) return;
+        if (!confirm('Eliminare "' + o.title + '" dalla libreria?\nViene solo segnato come eliminato: i dati e la copertina restano in Dropbox.')) return;
         A.modifica(id, { deleted: true });
         $('scheda').close();
         render();
-        messaggio('Libro eliminato.', 'ok');
+        messaggio('Eliminato.', 'ok');
       };
     }
   }
@@ -385,7 +381,7 @@
   function salvaCampi() {
     const o = A.trova(cur);
     const cambi = {};
-    for (const c of CAMPI) {
+    for (const c of campiDi(o)) {
       const el = $('f_' + c.k);
       let v = el.value.trim();
       if (c.k === 'creators') v = v.split('\n').map((s) => s.trim()).filter(Boolean).join('\n');
@@ -464,7 +460,7 @@
     if (ev.tipo === 'salvataggio') messaggio('Salvataggio in Dropbox…');
     if (ev.tipo === 'salvato') messaggio('Salvato in Dropbox.', 'ok');
     if (ev.tipo === 'errore') messaggio(ev.testo, 'errore');
-    if (ev.tipo === 'mancante') messaggio('In Dropbox non c\'è library.json: mostro i libri di prova.', 'errore');
+    if (ev.tipo === 'mancante') messaggio('In Dropbox non c\'è library.json: mostro i dati di prova.', 'errore');
     if (ev.tipo === 'unito') {
       let t = 'Il file era stato cambiato anche su un altro dispositivo: ho unito le modifiche.';
       if (ev.cambiatiAltrove.length) t += ' Cambiati altrove: ' + ev.cambiatiAltrove.slice(0, 5).join(', ') + (ev.cambiatiAltrove.length > 5 ? '…' : '') + '.';
@@ -501,7 +497,7 @@
   }
 
   // Funzioni condivise con gli altri moduli (pannello online, copertine, aggiunta).
-  window.App = { esc, norm, CAMPI, valore, autori, modificabile, render, apri, copertinaPronta, messaggio };
+  window.App = { esc, norm, campiDi, valore, autori, modificabile, render, apri, copertinaPronta, messaggio, tipo: () => tipo };
   $('aggiungi-btn').onclick = () => window.Aggiungi.apri();
   $('backup-btn').onclick = () => window.Backup.apri();
 
@@ -523,7 +519,7 @@
         console.error(e);
         messaggio('Dropbox non raggiungibile: ' + (e.message || e), 'errore');
       }
-      if (!libri().length) usaProva();
+      if (!A.oggetti().length) usaProva();
       else if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     } else {
       usaProva();

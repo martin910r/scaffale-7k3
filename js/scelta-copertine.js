@@ -27,7 +27,8 @@
   }
 
   // opzioni:
-  //   dati()         -> { titolo, autori, codici: [isbn13...] }
+  //   dati()         -> { titolo, autori, codici: [...], amazon: categoria di ricerca Amazon }
+  //   cercaCopertine() -> Promise<[{ url, fonte }]> candidate trovabili subito (facoltativo)
   //   attuale        -> Promise<{ url, etichetta }> | null
   //   conferma(scelta) -> Promise; scelta = { blob, fonte, w, h }
   //   testoConferma  -> testo del pulsante
@@ -103,7 +104,7 @@
           if (!ricerca && !d.codici.length) { messaggio = 'Scrivi prima titolo e autore.'; disegna(); return; }
           const url = b.dataset.cerca === 'google'
             ? 'https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(ricerca || d.codici[0])
-            : AMAZON[paeseAmazon()] + '/s?k=' + encodeURIComponent(d.codici[0] || ricerca) + '&i=stripbooks';
+            : AMAZON[paeseAmazon()] + '/s?k=' + encodeURIComponent(d.codici[0] || ricerca) + '&i=' + (d.amazon || 'stripbooks');
           window.open(url, '_blank', 'noopener');
         };
       });
@@ -152,7 +153,10 @@
 
     // Candidate da Open Library: per codice ISBN e per id di copertina.
     function cercaOnline() {
-      opzioni.dati().codici.forEach((c) => aggiungi({ url: 'https://covers.openlibrary.org/b/isbn/' + c + '-L.jpg?default=false', fonte: 'Open Library' }));
+      if (!opzioni.cercaCopertine || !navigator.onLine) return;
+      Promise.resolve(opzioni.cercaCopertine())
+        .then((lista) => (lista || []).forEach((c) => aggiungi({ url: c.url, fonte: c.fonte })))
+        .catch((e) => console.warn('Copertine online non disponibili', e));
     }
 
     async function prepara() {
@@ -171,7 +175,7 @@
     return {
       monta(nuovo) { el = nuovo; disegna(); },
       prepara,
-      aggiungiOpenLibrary(ids) { ids.forEach((id) => aggiungi({ url: window.Fonti.urlCopertinaOL(id, 'L'), fonte: 'Open Library' })); },
+      aggiungiUrl(urls, fonte) { urls.forEach((url) => aggiungi({ url, fonte })); },
       aggiungiImmagine(blob, fonte) {
         return inJpeg(blob, true).then((j) => {
           candidati.push({ url: URL.createObjectURL(j.blob), blob: j.blob, w: j.w, h: j.h, fonte });

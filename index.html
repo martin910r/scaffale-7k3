@@ -23,6 +23,7 @@
         <button id="db-scollega" type="button" hidden>Scollega</button>
       </div>
     </div>
+    <div class="seg tipi" id="tipi" role="group" aria-label="Tipo di oggetti"></div>
     <p class="sotto"><span id="conteggio"></span> <span id="avviso"></span></p>
     <div class="barra">
       <input id="cerca" type="search" placeholder="Cerca titolo, autore, editore, ISBN" aria-label="Cerca" autocomplete="off">
@@ -50,7 +51,7 @@
 
   <main id="elenco"></main>
 
-  <dialog id="scheda" aria-label="Scheda del libro">
+  <dialog id="scheda" aria-label="Scheda">
     <button class="x" id="chiudi" type="button" aria-label="Chiudi">✕</button>
     <div class="dl">
       <div>
@@ -67,7 +68,7 @@
     </div>
   </dialog>
 
-  <dialog id="aggiungi" class="dialogo-stretto" aria-label="Aggiungi un libro">
+  <dialog id="aggiungi" class="dialogo-stretto" aria-label="Aggiungi">
     <button class="x" id="ag-chiudi" type="button" aria-label="Chiudi">✕</button>
     <div class="corpo" id="ag-corpo"></div>
   </dialog>
@@ -78,10 +79,12 @@
   </dialog>
 
   <script src="js/dati-prova.js"></script>
+  <script src="js/tipi.js"></script>
   <script src="js/dropbox.js"></script>
   <script src="js/archivio.js"></script>
   <script src="js/copertine.js"></script>
   <script src="js/fonti.js"></script>
+  <script src="js/fonti-musica.js"></script>
   <script src="js/pannello-online.js"></script>
   <script src="js/scelta-copertine.js"></script>
   <script src="js/app.js"></script>

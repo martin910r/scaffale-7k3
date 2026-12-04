@@ -90,7 +90,7 @@
       campi.edition = e.edition_name || '';
       copertine = (e.covers || []).filter((n) => n > 0);
     }
-    return { fonte: 'Open Library', link: (b.url || ('https://openlibrary.org/isbn/' + isbn)).replace(/^http:/, 'https:'), campi, copertine };
+    return { fonte: 'Open Library', link: (b.url || ('https://openlibrary.org/isbn/' + isbn)).replace(/^http:/, 'https:'), campi, copertine: copertine.map((id) => urlCopertinaOL(id, 'L')) };
   }
 
   // ---------- BnF ----------
@@ -116,6 +116,8 @@
       fonte: 'BnF',
       link: ark || 'https://catalogue.bnf.fr',
       isbn13,
+      codice: isbn13,
+      miniatura: null,
       campi: {
         title: titoli[0].split(' / ')[0].trim(),
         creators: (autori.length ? autori : creatori).map(nomeBnf).join('\n'),
@@ -203,11 +205,15 @@
     return ((ed && ed.entries) || []).map((e) => {
       const i13 = (e.isbn_13 || [])[0];
       const i10 = (e.isbn_10 || [])[0];
+      const ids = (e.covers || []).filter((n) => n > 0);
+      const codice = i13 ? pulisci(i13) : (i10 ? isbn13da10(pulisci(i10)) : null);
       return {
         fonte: 'Open Library',
         link: 'https://openlibrary.org' + e.key,
-        isbn13: i13 ? pulisci(i13) : (i10 ? isbn13da10(pulisci(i10)) : null),
-        copertine: (e.covers || []).filter((n) => n > 0),
+        isbn13: codice,
+        codice,
+        miniatura: ids.length ? urlCopertinaOL(ids[0], 'M') : null,
+        copertine: ids.map((id) => urlCopertinaOL(id, 'L')),
         campi: {
           title: e.title || '',
           creators: (opera.author_name || []).join('\n'),
@@ -270,7 +276,7 @@
       if (doppio) {
         if (!doppio.fonti.includes(c.fonte)) doppio.fonti.push(c.fonte);
         Object.keys(c.campi).forEach((k) => { if (doppio.campi[k] == null || doppio.campi[k] === '') doppio.campi[k] = c.campi[k]; });
-        if (!doppio.copertine.length) doppio.copertine = c.copertine;
+        if (!doppio.copertine.length) { doppio.copertine = c.copertine; doppio.miniatura = c.miniatura; }
         return;
       }
       if (c.isbn13) perIsbn.set(c.isbn13, c);
@@ -289,5 +295,17 @@
 
   const urlCopertinaOL = (id, misura) => 'https://covers.openlibrary.org/b/id/' + id + '-' + (misura || 'L') + '.jpg';
 
-  window.Fonti = { cerca, codici, cercaPerTitolo, campiCodice, urlCopertinaOL, pulisci };
+  // Copertine candidate trovabili direttamente dal codice (per la griglia delle copertine).
+  async function copertinePer(o) {
+    return codici(o).map((c) => ({ url: 'https://covers.openlibrary.org/b/isbn/' + c + '-L.jpg?default=false', fonte: 'Open Library' }));
+  }
+
+  // Campi (ISBN, EAN) da un codice scritto o scansionato.
+  function daCodice(testo) {
+    const c = pulisci(testo);
+    const tredici = codici({ isbn: c, ean: '' })[0] || codici({ isbn: '', ean: c })[0];
+    return tredici ? campiCodice(tredici) : { ean: c };
+  }
+
+  window.Fonti = { cerca, codici, cercaPerTitolo, campiCodice, daCodice, urlCopertinaOL, pulisci, copertinePer, nomiFonti: 'Open Library e BnF' };
 })();

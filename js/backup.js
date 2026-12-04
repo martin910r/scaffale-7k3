@@ -24,12 +24,22 @@
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 60000);
   }
 
+  // Tutti i campi di tutti i tipi (una colonna per campo; nomi comuni per i campi condivisi).
+  function campiTutti() {
+    const NOMI = { creators: 'Autore / Artista', publisher: 'Editore / Etichetta', ean: 'EAN / Codice a barre' };
+    const visti = new Map();
+    window.Tipi.ATTIVI.forEach((t) => window.Tipi.di(t).campi.forEach((c) => {
+      if (!visti.has(c.k)) visti.set(c.k, { k: c.k, l: NOMI[c.k] || c.l });
+    }));
+    return [...visti.values()];
+  }
+
   // Tabella CSV (separatore ";" per Excel/Numbers in italiano e francese).
   function csv(oggetti) {
     const App = window.App;
     const colonne = [
       ['id', (o) => o.id], ['tipo', (o) => o.type],
-      ...App.CAMPI.map((c) => [c.l, (o) => (c.k === 'creators' ? App.autori(o) : App.valore(o, c.k))]),
+      ...campiTutti().map((c) => [c.l, (o) => (c.k === 'creators' ? App.autori(o) : App.valore(o, c.k))]),
       ['Firmato', (o) => (Object.prototype.hasOwnProperty.call(o, 'signed') ? (o.signed ? 'sì' : '') : (String((o.raw || {}).isSigned) === '1' ? 'sì' : ''))],
       ['Prestato', (o) => (o.loan && o.loan.is_loaned ? 'sì' : '')], ['Prestato a', (o) => (o.loan && o.loan.to) || ''], ['Prestato dal', (o) => (o.loan && o.loan.since) || ''],
       ['Regalo', (o) => (o.gift && o.gift.is_gift ? 'sì' : '')], ['Regalo da', (o) => (o.gift && o.gift.from) || ''], ['Regalo quando', (o) => (o.gift && o.gift.when) || ''],

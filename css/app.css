@@ -179,3 +179,13 @@ dialog { overflow: auto; }
 .coda button { padding: 4px 10px; font-size: 13px; }
 .bottone.disabilitato { opacity: .5; pointer-events: none; }
 .dialogo-stretto h3 { font: 600 15px system-ui; margin: 18px 0 4px; }
+
+/* Tipi (Libri, Musica...) */
+.tipi { margin: 14px 0 0; }
+.tipi button span { opacity: .6; font-size: 12px; margin-left: 2px; }
+.sotto { margin-top: 8px; }
+/* Scaffale dei CD: copertine quadrate */
+main.quadrato .bk .im { aspect-ratio: 1 / 1; }
+main.quadrato { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+/* Bordi della custodia del CD nel 3D */
+.custodia { background: linear-gradient(90deg, #2b2d31, #50545b 50%, #2b2d31); }

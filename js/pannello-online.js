@@ -10,13 +10,15 @@
   //   copertineTrovate(ids, fonte) -> facoltativo: id di copertine Open Library trovate
   function crea(opzioni) {
     const App = window.App;
-    const F = window.Fonti;
-    const { esc, norm, CAMPI, valore } = App;
+    const { esc, norm, valore } = App;
+    // Fonti e campi dipendono dal tipo dell'oggetto (libro, disco...).
+    const tipoDi = () => window.Tipi.di(opzioni.record().type);
+    const fonti = () => tipoDi().fonti();
     let el = null;
     let stato = { tipo: 'vuoto' };
 
     function simile(a, b, c) {
-      if (c.k === 'isbn' || c.k === 'ean') return F.pulisci(a) === F.pulisci(b);
+      if (c.k === 'isbn' || c.k === 'ean') return String(a).replace(/[^0-9Xx]/g, '').replace(/^0+/, '') === String(b).replace(/[^0-9Xx]/g, '').replace(/^0+/, '');
       if (c.num) {
         const x = Number(a), y = Number(b);
         return c.k === 'height_cm' || c.k === 'depth_cm' ? Math.abs(x - y) < 1 : x === y;
@@ -24,12 +26,19 @@
       const parole = (s) => norm(s).split(/[^a-z0-9]+/).filter(Boolean).sort().join(' ');
       return parole(a) === parole(b);
     }
-    const mostraValore = (c, v) => (c.k === 'creators' ? String(v).split('\n').join(', ') : String(v));
+    function mostraValore(c, v) {
+      if (c.k === 'creators') return String(v).split('\n').join(', ');
+      if (c.lungo) {
+        const r = String(v).split('\n').filter(Boolean);
+        return r.length > 4 ? r.slice(0, 3).join(' / ') + ' … (' + r.length + ' righe)' : r.join(' / ');
+      }
+      return String(v);
+    }
 
     function proposte(o, risultati) {
       const mancanti = [];
       const correzioni = [];
-      CAMPI.forEach((c) => {
+      App.campiDi(o).forEach((c) => {
         if (c.k === 'notes') return;
         const valori = [];
         risultati.forEach((r) => {
@@ -43,6 +52,7 @@
         if (attuale == null || attuale === '') {
           valori.forEach((v, i) => mancanti.push({ c, valore: v.valore, fonti: v.fonti, primo: i === 0 }));
         } else {
+          if (c.soloSeManca) return; // es. tracce: si propongono solo se mancano
           valori.filter((v) => !simile(v.valore, attuale, c)).forEach((v) => correzioni.push({ c, attuale, valore: v.valore, fonti: v.fonti }));
         }
       });
@@ -50,7 +60,7 @@
     }
 
     function linkGoogle(o) {
-      const q = [o.title, String(o.creators || '').split('\n')[0], 'ISBN'].filter(Boolean).join(' ');
+      const q = [o.title, String(o.creators || '').split('\n')[0], o.type === 'Book' ? 'ISBN' : ''].filter(Boolean).join(' ');
       return `<a href="https://www.google.com/search?q=${encodeURIComponent(q)}" target="_blank" rel="noopener">Cerca su Google ↗</a>`;
     }
 
@@ -78,17 +88,17 @@
 
       if (stato.tipo === 'candidati') {
         const L = stato.candidati;
-        let h = '<div class="online"><h3>Edizioni trovate per titolo e autore</h3>';
+        let h = '<div class="online"><h3>Edizioni trovate per titolo</h3>';
         if (stato.errori.length) h += `<p class="nota errore">${esc(stato.errori.join('; '))}</p>`;
         h += L.length
-          ? '<p class="nota">Scegli quella che corrisponde al tuo libro (guarda editore, anno e copertina): poi ti propongo i dati da aggiungere, compreso il codice.</p>' +
+          ? '<p class="nota">Scegli quella che corrisponde al tuo esemplare (guarda editore o etichetta, anno e copertina): poi ti propongo i dati da aggiungere, compreso il codice.</p>' +
             L.map((c, i) => {
-              const cop = c.copertine.length ? `<img src="${F.urlCopertinaOL(c.copertine[0], 'M')}" alt="" loading="lazy">` : '<div class="senza">—</div>';
+              const cop = c.miniatura ? `<img src="${esc(c.miniatura)}" alt="" loading="lazy">` : '<div class="senza">—</div>';
               const d = c.campi;
               return `<div class="cand">${cop}<div><b>${esc(d.title)}</b><br>` +
                 `<span>${esc(String(d.creators || '').split('\n').join(', '))}</span><br>` +
-                `<span>${esc([d.publisher, d.year, d.pages ? d.pages + ' pagine' : '', d.language].filter(Boolean).join(' · '))}</span><br>` +
-                `<span>${c.isbn13 ? 'ISBN ' + esc(c.isbn13) : 'senza ISBN'}</span> <span class="fonte">da ${esc(c.fonti.join(', '))}</span> ` +
+                `<span>${esc([d.publisher, d.year, d.pages ? d.pages + ' pagine' : '', d.format, d.language, c.paese].filter(Boolean).join(' · '))}</span><br>` +
+                `<span>${c.codice ? esc(tipoDi().etichettaCodice) + ' ' + esc(c.codice) : 'senza codice'}</span> <span class="fonte">da ${esc(c.fonti.join(', '))}</span> ` +
                 `<a href="${esc(c.link)}" target="_blank" rel="noopener">scheda ↗</a>` +
                 `<div class="row"><button type="button" data-scegli="${i}">È questa</button></div></div></div>`;
             }).join('')
@@ -121,7 +131,7 @@
             '<p class="nota">Le fonti non sono infallibili: applica solo le correzioni che ti convincono.</p>'
           : '<p class="nota">Nessuna differenza rispetto alle fonti.</p>';
       }
-      h += `<div class="row"><button type="button" data-per-titolo>${e.risultati.length ? 'Non è il libro giusto? Cerca per titolo e autore' : 'Cerca per titolo e autore'}</button></div>`;
+      h += `<div class="row"><button type="button" data-per-titolo>${e.risultati.length ? 'Non è quello giusto? Cerca per titolo' : 'Cerca per titolo'}</button></div>`;
       h += `<p class="nota">${linkGoogle(o)}</p></div>`;
       el.innerHTML = h;
 
@@ -152,8 +162,8 @@
     }
 
     function cercaCodice() {
-      return esegui('Ricerca per codice su Open Library e BnF…', async () => {
-        const esito = await F.cerca(opzioni.record());
+      return esegui('Ricerca per codice su ' + fonti().nomiFonti + '…', async () => {
+        const esito = await fonti().cerca(opzioni.record());
         if (esito.senzaCodice) { await cercaTitoloOra(); return; }
         stato = { tipo: 'pronto', esito };
         segnalaCopertine(esito.risultati);
@@ -162,22 +172,24 @@
 
     async function cercaTitoloOra() {
       const o = opzioni.record();
-      stato = { tipo: 'attesa', testo: 'Ricerca per titolo e autore su Open Library e BnF…' };
+      stato = { tipo: 'attesa', testo: 'Ricerca per titolo e ' + (o.type === 'Book' ? 'autore' : 'artista') + ' su ' + fonti().nomiFonti + '…' };
       disegna();
-      const r = await F.cercaPerTitolo({
+      const r = await fonti().cercaPerTitolo({
         titolo: o.title, autori: o.creators, editore: o.publisher, anno: valore(o, 'year'), lingua: valore(o, 'language')
       });
       stato = { tipo: 'candidati', candidati: r.candidati, errori: r.errori };
     }
 
-    function cercaTitolo() { return esegui('Ricerca per titolo e autore su Open Library e BnF…', cercaTitoloOra); }
+    function cercaTitolo() { return esegui('Ricerca per titolo…', cercaTitoloOra); }
 
     // Edizione scelta: i suoi dati (con ISBN/EAN) piu' quelli che le altre fonti trovano con il suo codice.
     function scegli(c) {
       return esegui('Completo i dati di questa edizione…', async () => {
-        const scelta = { fonte: c.fonti.join(', '), link: c.link, campi: Object.assign({}, c.campi, F.campiCodice(c.isbn13)), copertine: c.copertine };
+        const F = fonti();
+        const scelta = { fonte: c.fonti.join(', '), link: c.link, campi: Object.assign({}, c.campi, F.campiCodice(c.codice)), copertine: c.copertine };
         let altri = { risultati: [], errori: [] };
-        if (c.isbn13) altri = await F.cerca({ isbn: '', ean: c.isbn13 });
+        if (c.dettagli) Object.assign(scelta.campi, await c.dettagli()); // es. tracce del disco scelto
+        else if (c.codice) altri = await F.cerca(Object.assign({ type: opzioni.record().type, isbn: '', ean: '' }, F.campiCodice(c.codice)));
         const risultati = [scelta].concat(altri.risultati.filter((r) => !c.fonti.includes(r.fonte)));
         stato = { tipo: 'pronto', esito: { risultati, errori: altri.errori || [] } };
         segnalaCopertine([scelta].concat(altri.risultati));
@@ -186,7 +198,7 @@
 
     return {
       monta(nuovo) { el = nuovo; disegna(); },
-      avvia() { return F.codici(opzioni.record()).length ? cercaCodice() : cercaTitolo(); },
+      avvia() { return fonti().codici(opzioni.record()).length ? cercaCodice() : cercaTitolo(); },
       cercaCodice,
       cercaTitolo,
       attivo: () => stato.tipo !== 'vuoto'
