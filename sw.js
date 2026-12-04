@@ -1,6 +1,8 @@
 // Service worker: tiene una copia dell'app per l'uso offline (sola consultazione).
 // Quando cambi i file dell'app, aumenta VERSIONE cosi' i dispositivi scaricano la nuova copia.
-const VERSIONE = 'libreria-v2';
+// I dati (library.json) e le copertine stanno in cache separate ('libreria-dati', 'libreria-copertine')
+// gestite dall'app: qui non vanno mai cancellate.
+const VERSIONE = 'libreria-v3';
 
 const FILE_APP = [
   './',
@@ -9,6 +11,8 @@ const FILE_APP = [
   './css/app.css',
   './js/app.js',
   './js/dropbox.js',
+  './js/archivio.js',
+  './js/copertine.js',
   './js/dati-prova.js',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -24,7 +28,9 @@ self.addEventListener('install', (evento) => {
 self.addEventListener('activate', (evento) => {
   evento.waitUntil(
     caches.keys()
-      .then((nomi) => Promise.all(nomi.filter((n) => n !== VERSIONE).map((n) => caches.delete(n))))
+      .then((nomi) => Promise.all(nomi
+        .filter((n) => n.startsWith('libreria-v') && n !== VERSIONE)
+        .map((n) => caches.delete(n))))
       .then(() => self.clients.claim())
   );
 });
@@ -40,7 +46,7 @@ self.addEventListener('fetch', (evento) => {
   evento.respondWith(
     fetch(richiesta)
       .then((risposta) => {
-        if (risposta.ok) {
+        if (risposta.ok && !url.search) {
           const copia = risposta.clone();
           caches.open(VERSIONE).then((cache) => cache.put(richiesta, copia));
         }

@@ -183,6 +183,56 @@
     return r.json(); // contiene il nuovo rev
   }
 
+  // Chiamata con parametri JSON nel corpo, ma sul server dei contenuti (es. miniature).
+  async function rpcContenuti(percorso, arg) {
+    const r = await chiama(CONTENUTI + percorso, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(arg)
+    });
+    return r.json();
+  }
+
+  function nonTrovato(e) { return !!(e && e.riepilogo && e.riepilogo.includes('not_found')); }
+
+  // Metadati di un file (contiene rev); null se non esiste.
+  async function metadati(percorso) {
+    try { return await rpc('files/get_metadata', { path: percorso }); } catch (e) {
+      if (nonTrovato(e)) return null;
+      throw e;
+    }
+  }
+
+  // Elenco completo di una cartella (segue le pagine successive).
+  async function elencaCartella(percorso) {
+    let r;
+    try { r = await rpc('files/list_folder', { path: percorso, limit: 2000 }); } catch (e) {
+      if (nonTrovato(e)) return [];
+      throw e;
+    }
+    const voci = r.entries.slice();
+    while (r.has_more) {
+      r = await rpc('files/list_folder/continue', { cursor: r.cursor });
+      voci.push(...r.entries);
+    }
+    return voci;
+  }
+
+  // Miniature JPEG di al massimo 25 file per chiamata (limite di Dropbox).
+  // Restituisce un array nello stesso ordine: { blob, rev } oppure null se fallita.
+  async function miniature(percorsi, dimensione) {
+    const r = await rpcContenuti('files/get_thumbnail_batch', {
+      entries: percorsi.map((p) => ({ path: p, format: 'jpeg', size: dimensione, mode: 'fitone_bestfit' }))
+    });
+    return r.entries.map((v) => {
+      if (v['.tag'] !== 'success') return null;
+      const bin = atob(v.thumbnail);
+      const byte = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) byte[i] = bin.charCodeAt(i);
+      return { blob: new Blob([byte], { type: 'image/jpeg' }), rev: v.metadata && v.metadata.rev };
+    });
+  }
+
   function eConflitto(errore) {
     return !!(errore && errore.riepilogo && errore.riepilogo.includes('/conflict'));
   }
@@ -205,6 +255,7 @@
 
   window.Dropbox = {
     collegato, avviaLogin, completaLogin, scollega,
-    scarica, carica, leggiJSON, scriviJSON, eConflitto, ErroreDropbox
+    scarica, carica, leggiJSON, scriviJSON, eConflitto, ErroreDropbox,
+    metadati, elencaCartella, miniature
   };
 })();

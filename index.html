@@ -4,7 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
-  <meta name="theme-color" content="#1f1b16">
+  <meta name="theme-color" content="#ececed" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#16171a" media="(prefers-color-scheme: dark)">
   <meta name="description" content="Catalogo personale di libri, dischi, film e giochi.">
   <title>Libreria</title>
   <link rel="manifest" href="manifest.webmanifest">
@@ -13,36 +14,56 @@
   <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
-  <header class="barra">
-    <h1>Libreria</h1>
-    <input id="cerca" type="search" placeholder="Cerca titolo, autore, editore, ISBN" autocomplete="off">
-    <div class="viste" role="group" aria-label="Vista">
-      <button id="vista-scaffale" class="attivo" type="button">Scaffale</button>
-      <button id="vista-lista" type="button">Lista</button>
+  <header>
+    <div class="testata">
+      <h1>Libreria</h1>
+      <div class="dropbox">
+        <span id="db-stato" class="db-stato"></span>
+        <button id="db-collega" type="button" class="primario" hidden>Collega Dropbox</button>
+        <button id="db-scollega" type="button" hidden>Scollega</button>
+      </div>
     </div>
+    <p class="sotto"><span id="conteggio"></span> <span id="avviso"></span></p>
+    <div class="barra">
+      <input id="cerca" type="search" placeholder="Cerca titolo, autore, editore, ISBN" aria-label="Cerca" autocomplete="off">
+      <select id="ordina" aria-label="Ordina">
+        <option value="a">Ordina per autore</option>
+        <option value="t">Ordina per titolo</option>
+        <option value="y">Ordina per anno</option>
+      </select>
+      <select id="filtra" aria-label="Filtra">
+        <option value="">Tutti</option>
+        <option value="l">Prestati</option>
+        <option value="r">Regali</option>
+      </select>
+      <div class="seg" role="group" aria-label="Visualizzazione">
+        <button id="vista-scaffale" type="button" aria-pressed="true">Scaffale</button>
+        <button id="vista-lista" type="button" aria-pressed="false">Lista</button>
+      </div>
+    </div>
+    <p id="messaggio" class="messaggio" role="status"></p>
   </header>
 
-  <section id="dropbox" class="dropbox">
-    <span id="db-stato">Dropbox non collegato.</span>
-    <button id="db-collega" type="button">Collega Dropbox</button>
-    <button id="db-prova" type="button" hidden>Prova collegamento</button>
-    <button id="db-scollega" type="button" hidden>Scollega</button>
-    <p id="db-messaggio" class="db-messaggio" role="status"></p>
-  </section>
-  <p id="avviso" class="avviso">Sotto vedi ancora i libri di prova (inventati): i tuoi dati arriveranno con l'importazione.</p>
-  <p id="stato-rete" class="stato-rete" hidden>Sei offline: sola consultazione.</p>
+  <main id="elenco"></main>
 
-  <main>
-    <p id="conteggio" class="conteggio"></p>
-    <div id="scaffale" class="scaffale"></div>
-    <table id="lista" class="lista" hidden>
-      <thead><tr><th>Titolo</th><th>Autore</th><th>Editore</th><th>Anno</th><th>ISBN</th></tr></thead>
-      <tbody></tbody>
-    </table>
-  </main>
+  <dialog id="scheda" aria-label="Scheda del libro">
+    <button class="x" id="chiudi" type="button" aria-label="Chiudi">✕</button>
+    <div class="dl">
+      <div>
+        <div class="stage" id="stage"></div>
+        <div class="seg" role="group" aria-label="Vista copertina">
+          <button id="v3d" type="button" aria-pressed="true">3D</button>
+          <button id="vpiatta" type="button" aria-pressed="false">Piatta</button>
+        </div>
+      </div>
+      <div class="meta" id="meta"></div>
+    </div>
+  </dialog>
 
   <script src="js/dati-prova.js"></script>
   <script src="js/dropbox.js"></script>
+  <script src="js/archivio.js"></script>
+  <script src="js/copertine.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

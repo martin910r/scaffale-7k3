@@ -1,167 +1,416 @@
-// Scheletro dell'app: mostra i dati di prova come scaffale o lista, con ricerca.
+// Interfaccia dei libri: scaffale, lista, ricerca, ordinamento, filtri, scheda con 3D, modifica, prestiti, regali.
 (function () {
   'use strict';
 
-  const oggetti = (window.DATI_PROVA || []).slice();
-  const elCerca = document.getElementById('cerca');
-  const elScaffale = document.getElementById('scaffale');
-  const elLista = document.getElementById('lista');
-  const elCorpoLista = elLista.querySelector('tbody');
-  const elConteggio = document.getElementById('conteggio');
-  const btnScaffale = document.getElementById('vista-scaffale');
-  const btnLista = document.getElementById('vista-lista');
-  let vista = 'scaffale';
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const db = window.Dropbox;
+  const A = window.Archivio;
+  const C = window.Copertine;
 
-  // Colore stabile ricavato dal titolo, per le copertine segnaposto.
-  function colore(testo) {
-    let h = 0;
-    for (const c of testo) h = (h * 31 + c.codePointAt(0)) % 360;
-    return 'hsl(' + h + ' 35% 38%)';
+  // Campi modificabili. I campi non ancora "normalizzati" si leggono dai dati originali dell'export (raw)
+  // finche' non vengono modificati: la modifica si salva a parte, raw resta intatto.
+  const CAMPI = [
+    { k: 'title', l: 'Titolo' },
+    { k: 'creators', l: 'Autore', area: true, aiuto: 'un autore per riga' },
+    { k: 'publisher', l: 'Editore' },
+    { k: 'year', l: 'Anno', num: true },
+    { k: 'format', l: 'Formato' },
+    { k: 'language', l: 'Lingua' },
+    { k: 'pages', l: 'Pagine', num: true },
+    { k: 'edition', l: 'Edizione' },
+    { k: 'isbn', l: 'ISBN' },
+    { k: 'ean', l: 'EAN' },
+    { k: 'genre', l: 'Genere' },
+    { k: 'height_cm', l: 'Altezza (cm)', num: true },
+    { k: 'depth_cm', l: 'Spessore (cm)', num: true },
+    { k: 'notes', l: 'Note', area: true }
+  ];
+
+  function dalRaw(o, k) {
+    const r = o.raw || {};
+    switch (k) {
+      case 'year': { const m = String(r.publishDate || '').match(/^(\d{4})/); return m ? Number(m[1]) : null; }
+      case 'pages': { const n = parseInt(r.pages, 10); return n > 0 ? n : null; }
+      case 'format': return r.formatSingularString || '';
+      case 'language': {
+        const righe = String(r.languagesCompositeString || '').split('\n').filter(Boolean);
+        if (!righe.length) return '';
+        const pubblicata = righe.find((x) => x.includes('(Published)')) || righe[0];
+        return pubblicata.replace(/\s*\([^)]*\)\s*$/, '');
+      }
+      case 'edition': return r.editionsCompositeString || '';
+      case 'genre': return String(r.genresCompositeString || '').split('\n').filter(Boolean).join(', ');
+      default: return '';
+    }
+  }
+  const valore = (o, k) => (Object.prototype.hasOwnProperty.call(o, k) ? o[k] : dalRaw(o, k));
+  const autori = (o) => String(valore(o, 'creators') || '').split('\n').map((s) => s.trim()).filter(Boolean).join(', ');
+  const prestato = (o) => !!(o.loan && o.loan.is_loaned);
+  const regalo = (o) => !!(o.gift && o.gift.is_gift);
+  const norm = (s) => String(s == null ? '' : s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+
+  let modalita = 'prova'; // 'prova' (dati inventati) oppure 'dropbox'
+  let vista = 'g';
+  let cur = null;
+  let piatta = false;
+  let inModifica = false;
+  let ry = 28;
+  let trascina = null;
+  const grandi = new Map();  // id -> URL originale
+  const info = new Map();    // id -> { px: [w, h], colore }
+
+  // ---------- messaggi ----------
+  function messaggio(testo, tipo) {
+    const el = $('messaggio');
+    el.textContent = testo || '';
+    el.className = 'messaggio' + (tipo ? ' ' + tipo : '');
   }
 
-  function normalizza(s) {
-    return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  function modificabile() { return modalita === 'dropbox' && navigator.onLine && db.collegato(); }
+
+  function aggiornaTestata() {
+    const si = db.collegato();
+    $('db-collega').hidden = si;
+    $('db-scollega').hidden = !si;
+    $('db-stato').textContent = si ? (navigator.onLine ? 'Dropbox collegato' : 'Offline: sola consultazione') : '';
+    $('avviso').textContent = modalita === 'prova'
+      ? '· Libri di prova (inventati): collega Dropbox per vedere i tuoi.'
+      : (!navigator.onLine ? '· Offline: sola consultazione.' : '');
   }
 
-  function filtrati() {
-    const q = normalizza(elCerca.value.trim());
-    const elenco = q
-      ? oggetti.filter((o) => [o.titolo, o.autore, o.editore, o.isbn].some((v) => normalizza(v).includes(q)))
-      : oggetti.slice();
-    return elenco.sort((a, b) => a.titolo.localeCompare(b.titolo, 'it'));
+  // ---------- elenco ----------
+  function libri() { return A.oggetti().filter((o) => o.type === 'Book'); }
+
+  function elencoFiltrato() {
+    const q = norm($('cerca').value.trim());
+    const s = $('ordina').value;
+    const f = $('filtra').value;
+    const L = libri().filter((o) =>
+      (!q || norm([o.title, autori(o), o.publisher, o.isbn, o.ean].join(' ')).includes(q)) &&
+      (f === '' || (f === 'l' && prestato(o)) || (f === 'r' && regalo(o))));
+    const confronta = (a, b) => a.localeCompare(b, 'it', { sensitivity: 'base' });
+    if (s === 'a') L.sort((x, y) => confronta(autori(x) || '~', autori(y) || '~') || confronta(x.title || '', y.title || ''));
+    if (s === 't') L.sort((x, y) => confronta(x.title || '', y.title || ''));
+    if (s === 'y') L.sort((x, y) => (valore(x, 'year') || 9999) - (valore(y, 'year') || 9999));
+    return L;
   }
 
-  function cella(testo) {
-    const td = document.createElement('td');
-    td.textContent = testo == null ? '' : String(testo);
-    return td;
+  function etichette(o) {
+    return [
+      prestato(o) ? 'Prestato' + (o.loan.to ? ' a ' + o.loan.to : '') : '',
+      regalo(o) ? 'Regalo' + (o.gift.from ? ' di ' + o.gift.from : '') : ''
+    ].filter(Boolean);
+  }
+
+  function render() {
+    const L = elencoFiltrato();
+    $('conteggio').textContent = L.length + (L.length === 1 ? ' libro' : ' libri');
+    const g = $('elenco');
+    if (vista === 'l') {
+      g.className = 'lst';
+      g.innerHTML = L.map((o) => {
+        const m = C.miniatura(o.id);
+        return `<button class="rw" data-id="${esc(o.id)}"><span data-cop="${esc(o.id)}">${m ? `<img loading="lazy" src="${m}" alt="">` : ''}</span>` +
+          `<b>${esc(o.title)}</b><span>${esc(autori(o))}</span><span>${esc(o.publisher)}</span>` +
+          `<span>${esc(valore(o, 'year') || '')}</span><span>${esc(etichette(o).join(' · '))}</span></button>`;
+      }).join('');
+    } else {
+      g.className = '';
+      g.innerHTML = L.map((o) => {
+        const m = C.miniatura(o.id);
+        return `<button class="bk" data-id="${esc(o.id)}"><div class="im" data-cop="${esc(o.id)}">` +
+          (m ? `<img loading="lazy" src="${m}" alt="">` : `<div class="ph">${esc(o.title)}</div>`) +
+          `</div><b>${esc(o.title)}</b><span>${esc(autori(o))}</span>` +
+          (prestato(o) ? `<span class="tag">${esc(etichette(o)[0])}</span>` : '') + '</button>';
+      }).join('');
+    }
+    aggiornaTestata();
+  }
+
+  function copertinaPronta(id, url) {
+    document.querySelectorAll('[data-cop="' + CSS.escape(id) + '"]').forEach((el) => {
+      el.innerHTML = `<img loading="lazy" src="${url}" alt="">`;
+    });
+    if (cur === id) preparaInfo(id).then(disegna);
+  }
+
+  function avviaCopertine() {
+    if (modalita !== 'dropbox') return;
+    C.prepara(elencoFiltrato(), copertinaPronta).catch((e) => console.warn(e));
+  }
+
+  // ---------- scheda ----------
+  // Dimensioni dell'immagine e colore del bordo sinistro (per il dorso del 3D).
+  async function preparaInfo(id) {
+    const url = grandi.get(id) || C.miniatura(id);
+    if (!url) return;
+    const prec = info.get(id);
+    if (prec && prec.url === url) return;
+    const img = new Image();
+    img.src = url;
+    try { await img.decode(); } catch (e) { return; }
+    const t = document.createElement('canvas');
+    t.width = 1; t.height = 1;
+    const cx = t.getContext('2d');
+    cx.drawImage(img, 0, 0, Math.max(2, img.naturalWidth * 0.05), img.naturalHeight, 0, 0, 1, 1);
+    const p = cx.getImageData(0, 0, 1, 1).data;
+    const scuro = [p[0], p[1], p[2]].map((v) => Math.round(v * 0.8));
+    info.set(id, {
+      url,
+      px: [img.naturalWidth, img.naturalHeight],
+      colore: 'rgb(' + scuro.join(',') + ')',
+      testoChiaro: (0.299 * scuro[0] + 0.587 * scuro[1] + 0.114 * scuro[2]) < 140
+    });
+  }
+
+  function apri(id) {
+    cur = id;
+    piatta = false;
+    inModifica = false;
+    ry = 28;
+    segVista();
+    disegna();
+    meta();
+    if (!$('scheda').open) $('scheda').showModal();
+    const o = A.trova(id);
+    preparaInfo(id).then(() => { if (cur === id) disegna(); });
+    if (modalita === 'dropbox' && o && o.cover_file) {
+      C.originale(o).then((url) => {
+        if (!url || cur !== id) return;
+        grandi.set(id, url);
+        preparaInfo(id).then(() => { if (cur === id) disegna(); });
+      });
+    }
+  }
+
+  function segVista() {
+    $('v3d').setAttribute('aria-pressed', String(!piatta));
+    $('vpiatta').setAttribute('aria-pressed', String(piatta));
   }
 
   function disegna() {
-    const elenco = filtrati();
-    elConteggio.textContent = elenco.length + (elenco.length === 1 ? ' libro' : ' libri');
-
-    elScaffale.replaceChildren(...elenco.map((o) => {
-      const copertina = document.createElement('div');
-      copertina.className = 'copertina';
-      copertina.style.background = colore(o.titolo);
-      const t = document.createElement('strong');
-      t.textContent = o.titolo;
-      const a = document.createElement('span');
-      a.textContent = o.autore;
-      copertina.append(t, a);
-      return copertina;
-    }));
-
-    elCorpoLista.replaceChildren(...elenco.map((o) => {
-      const tr = document.createElement('tr');
-      tr.append(cella(o.titolo), cella(o.autore), cella(o.editore), cella(o.anno), cella(o.isbn));
-      return tr;
-    }));
-
-    elScaffale.hidden = vista !== 'scaffale';
-    elLista.hidden = vista !== 'lista';
-    btnScaffale.classList.toggle('attivo', vista === 'scaffale');
-    btnLista.classList.toggle('attivo', vista === 'lista');
+    const o = A.trova(cur);
+    if (!o) return;
+    const st = $('stage');
+    const url = grandi.get(cur) || C.miniatura(cur);
+    const inf = info.get(cur) || {};
+    if (piatta) {
+      st.innerHTML = url ? `<img class="piatta" src="${url}" alt="">` : `<div class="ph" style="max-width:200px;height:300px">${esc(o.title)}</div>`;
+      return;
+    }
+    let H = 300;
+    let W = inf.px ? H * inf.px[0] / inf.px[1] : 200;
+    // Spessore dalle misure reali solo se plausibili, altrimenti un valore tipico.
+    const h = Number(valore(o, 'height_cm'));
+    const d = Number(valore(o, 'depth_cm'));
+    const plausibile = h >= 10 && h <= 60 && d >= 0.2 && d <= 15 && d < h / 2;
+    let D = plausibile ? Math.min(Math.max(H * d / h, 6), 90) : Math.max(H * 0.09, 16);
+    const sw = st.clientWidth || 360;
+    const s = Math.min(1, 0.86 * sw / Math.hypot(W, D), 340 / H);
+    W *= s; D *= s; H *= s;
+    const k = inf.colore || '#555';
+    const testo = inf.colore && !inf.testoChiaro ? '#111' : '#fff';
+    // Apici singoli: l'URL finisce dentro un attributo style="..." racchiuso da doppi apici.
+    const img = url ? `url('${url}')` : 'none';
+    st.innerHTML = `<div class="book" id="libro3d" style="width:${W}px;height:${H}px;transform:rotateY(${ry}deg)">` +
+      `<div class="f" style="width:${W}px;height:${H}px;background-color:${k};background-image:${img};transform:translateZ(${D / 2}px)">` +
+      (url ? '' : `<div class="ph" style="background:transparent;color:${testo}">${esc(o.title)}</div>`) + '</div>' +
+      `<div style="width:${W}px;height:${H}px;background:${k};transform:rotateY(180deg) translateZ(${D / 2}px)"></div>` +
+      `<div class="dorso" style="width:${D}px;height:${H}px;background:${k};left:${(W - D) / 2}px;transform:rotateY(-90deg) translateZ(${W / 2}px)">` +
+      `<span style="color:${testo};max-height:${H - 20}px">${esc(o.title)}</span></div>` +
+      `<div class="carta" style="width:${D}px;height:${H}px;left:${(W - D) / 2}px;transform:rotateY(90deg) translateZ(${W / 2}px)"></div>` +
+      `<div class="carta" style="width:${W}px;height:${D}px;top:${(H - D) / 2}px;transform:rotateX(90deg) translateZ(${H / 2}px)"></div>` +
+      `<div class="carta" style="width:${W}px;height:${D}px;top:${(H - D) / 2}px;transform:rotateX(-90deg) translateZ(${H / 2}px)"></div></div>`;
   }
 
-  elCerca.addEventListener('input', disegna);
-  btnScaffale.addEventListener('click', () => { vista = 'scaffale'; disegna(); });
-  btnLista.addEventListener('click', () => { vista = 'lista'; disegna(); });
+  function testoCampo(o, c) {
+    const v = c.k === 'creators' ? autori(o) : valore(o, c.k);
+    return v == null || v === '' ? '—' : String(v);
+  }
 
-  // Avviso offline
-  const elRete = document.getElementById('stato-rete');
-  function aggiornaRete() { elRete.hidden = navigator.onLine; }
-  window.addEventListener('online', aggiornaRete);
-  window.addEventListener('offline', aggiornaRete);
-  aggiornaRete();
+  function meta() {
+    const o = A.trova(cur);
+    if (!o) return;
+    const puo = modificabile();
+    const righe = CAMPI.map((c) => {
+      if (!inModifica) return `<label>${esc(c.l)}</label><div class="v">${esc(testoCampo(o, c))}</div>`;
+      const v = valore(o, c.k);
+      const testo = v == null ? '' : String(v);
+      return `<label for="f_${c.k}">${esc(c.l)}</label>` + (c.area
+        ? `<textarea id="f_${c.k}" data-k="${c.k}" rows="${c.k === 'notes' ? 4 : 2}"${c.aiuto ? ` placeholder="${esc(c.aiuto)}"` : ''}>${esc(testo)}</textarea>`
+        : `<input id="f_${c.k}" data-k="${c.k}" value="${esc(testo)}"${c.num ? ' inputmode="decimal"' : ''}>`);
+    }).join('');
+    const loan = o.loan || {};
+    const gift = o.gift || {};
+    const dis = puo ? '' : ' disabled';
+    const perche = modalita !== 'dropbox' ? 'Questi sono libri di prova: collega Dropbox per modificare i tuoi.'
+      : (!navigator.onLine ? 'Sei offline: sola consultazione.' : '');
+    $('meta').innerHTML =
+      `<h2>${esc(o.title)}</h2><p>${esc(autori(o))}</p>` +
+      `<div class="fl">${righe}</div>` +
+      `<div class="row">${inModifica
+        ? '<button id="salva" type="button" class="primario">Salva</button><button id="annulla" type="button">Annulla</button>'
+        : `<button id="modifica" type="button"${dis}>Modifica</button>`}</div>` +
+      (perche ? `<p class="nota">${esc(perche)}</p>` : '') +
+      `<div class="sec"><h3>Prestito</h3><label class="chk"><input type="checkbox" id="lo"${prestato(o) ? ' checked' : ''}${dis}> Prestato</label>` +
+      `<div class="fl"><label for="lt">A chi</label><input id="lt" value="${esc(loan.to)}"${dis}>` +
+      `<label for="lw">Dal</label><input id="lw" type="date" value="${esc(loan.since)}"${dis}></div></div>` +
+      `<div class="sec"><h3>Regalo</h3><label class="chk"><input type="checkbox" id="go"${regalo(o) ? ' checked' : ''}${dis}> È un regalo</label>` +
+      `<div class="fl"><label for="gf">Da chi</label><input id="gf" value="${esc(gift.from)}"${dis}>` +
+      `<label for="gw">Quando</label><input id="gw" value="${esc(gift.when)}"${dis}></div>` +
+      (gift.original_note ? `<p class="nota">Nota originale: ${esc(gift.original_note)}</p>` : '') + '</div>' +
+      (o.modified_at ? `<p class="nota">Ultima modifica: ${esc(new Date(o.modified_at).toLocaleString('it-IT'))}</p>` : '');
 
-  // Service worker (funziona solo su https o su localhost)
+    const id = o.id;
+    const cambiaPrestito = () => { A.modifica(id, { loan: { is_loaned: $('lo').checked, to: $('lt').value.trim(), since: $('lw').value } }); render(); };
+    const cambiaRegalo = () => {
+      A.modifica(id, { gift: Object.assign({}, o.gift || { original_note: '' }, { is_gift: $('go').checked, from: $('gf').value.trim(), when: $('gw').value.trim() }) });
+      render();
+    };
+    if (puo) {
+      ['lo', 'lt', 'lw'].forEach((x) => { $(x).onchange = cambiaPrestito; });
+      ['go', 'gf', 'gw'].forEach((x) => { $(x).onchange = cambiaRegalo; });
+    }
+    if ($('modifica')) $('modifica').onclick = () => { inModifica = true; meta(); };
+    if ($('annulla')) $('annulla').onclick = () => { inModifica = false; meta(); };
+    if ($('salva')) $('salva').onclick = salvaCampi;
+  }
+
+  function salvaCampi() {
+    const o = A.trova(cur);
+    const cambi = {};
+    for (const c of CAMPI) {
+      const el = $('f_' + c.k);
+      let v = el.value.trim();
+      if (c.k === 'creators') v = v.split('\n').map((s) => s.trim()).filter(Boolean).join('\n');
+      if (c.num) {
+        if (v === '') v = null;
+        else {
+          const n = Number(v.replace(',', '.'));
+          if (!Number.isFinite(n)) { messaggio(c.l + ': serve un numero.', 'errore'); el.focus(); return; }
+          v = n;
+        }
+      }
+      const prima = valore(o, c.k);
+      const vuoto = (x) => x == null || x === '';
+      if (!(vuoto(prima) && vuoto(v)) && String(prima) !== String(v)) cambi[c.k] = v;
+    }
+    inModifica = false;
+    if (Object.keys(cambi).length) A.modifica(o.id, cambi);
+    meta();
+    disegna();
+    render();
+  }
+
+  // ---------- eventi ----------
+  $('elenco').addEventListener('click', (e) => {
+    const t = e.target.closest('.bk,.rw');
+    if (t) apri(t.dataset.id);
+  });
+  $('cerca').addEventListener('input', render);
+  $('ordina').addEventListener('change', render);
+  $('filtra').addEventListener('change', render);
+  $('vista-scaffale').onclick = () => { vista = 'g'; segElenco(); render(); };
+  $('vista-lista').onclick = () => { vista = 'l'; segElenco(); render(); };
+  function segElenco() {
+    $('vista-scaffale').setAttribute('aria-pressed', String(vista === 'g'));
+    $('vista-lista').setAttribute('aria-pressed', String(vista === 'l'));
+  }
+
+  $('chiudi').onclick = () => $('scheda').close();
+  $('scheda').addEventListener('close', () => { cur = null; inModifica = false; });
+  $('v3d').onclick = () => { piatta = false; segVista(); disegna(); };
+  $('vpiatta').onclick = () => { piatta = true; segVista(); disegna(); };
+  const st = $('stage');
+  st.addEventListener('pointerdown', (e) => { if (piatta) return; trascina = e.clientX; st.setPointerCapture(e.pointerId); });
+  st.addEventListener('pointermove', (e) => {
+    if (trascina === null || piatta) return;
+    ry += (e.clientX - trascina) * 0.6;
+    trascina = e.clientX;
+    const b = $('libro3d');
+    if (b) { b.style.transition = 'none'; b.style.transform = `rotateY(${ry}deg)`; }
+  });
+  const fine = () => { trascina = null; };
+  st.addEventListener('pointerup', fine);
+  st.addEventListener('pointercancel', fine);
+  window.addEventListener('resize', () => { if (cur) disegna(); });
+
+  function cambioRete() {
+    aggiornaTestata();
+    if (cur) meta();
+    if (navigator.onLine && modalita === 'dropbox') {
+      A.salva();
+      avviaCopertine();
+    }
+  }
+  window.addEventListener('online', cambioRete);
+  window.addEventListener('offline', cambioRete);
+  window.addEventListener('beforeunload', (e) => { if (A.inAttesa()) { e.preventDefault(); e.returnValue = ''; } });
+
+  // Eventi dell'archivio (caricamento, salvataggio, unione con modifiche di un altro dispositivo).
+  A.ascolta((ev) => {
+    if (ev.tipo === 'caricato') { render(); avviaCopertine(); if (cur) meta(); }
+    if (ev.tipo === 'salvataggio') messaggio('Salvataggio in Dropbox…');
+    if (ev.tipo === 'salvato') messaggio('Salvato in Dropbox.', 'ok');
+    if (ev.tipo === 'errore') messaggio(ev.testo, 'errore');
+    if (ev.tipo === 'mancante') messaggio('In Dropbox non c\'è library.json: mostro i libri di prova.', 'errore');
+    if (ev.tipo === 'unito') {
+      let t = 'Il file era stato cambiato anche su un altro dispositivo: ho unito le modifiche.';
+      if (ev.cambiatiAltrove.length) t += ' Cambiati altrove: ' + ev.cambiatiAltrove.slice(0, 5).join(', ') + (ev.cambiatiAltrove.length > 5 ? '…' : '') + '.';
+      if (ev.insieme.length) t += ' Campi cambiati su entrambi (ho tenuto i tuoi): ' + ev.insieme.slice(0, 5).join('; ') + '.';
+      messaggio(t);
+      render();
+      if (cur && !inModifica) meta();
+    }
+  });
+
+  // ---------- Dropbox ----------
+  $('db-collega').onclick = () => {
+    if (!navigator.onLine) { messaggio('Serve la connessione a internet per collegarsi.', 'errore'); return; }
+    db.avviaLogin().catch((e) => messaggio(e.message, 'errore'));
+  };
+  $('db-scollega').onclick = async () => {
+    const extra = A.inAttesa() ? '\n\nAttenzione: ci sono modifiche non ancora salvate, andrebbero perse.' : '';
+    if (!confirm('Scollegare Dropbox da questo dispositivo?\nLa copia locale dei dati verrà cancellata da qui; i file in Dropbox restano dove sono.' + extra)) return;
+    await db.scollega();
+    await A.dimentica();
+    await C.dimentica();
+    grandi.clear();
+    info.clear();
+    usaProva();
+    messaggio('Scollegato. I tuoi dati restano in Dropbox.');
+  };
+
+  function usaProva() {
+    modalita = 'prova';
+    A.usaDatiProva(window.DATI_PROVA || []);
+    render();
+  }
+
+  // ---------- avvio ----------
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('sw.js', { scope: './' }).catch((e) => console.warn('Service worker non registrato:', e));
   }
 
-  disegna();
+  (async function avvio() {
+    try {
+      if (await db.completaLogin()) messaggio('Collegato a Dropbox.', 'ok');
+    } catch (e) { messaggio(e.message, 'errore'); }
 
-  // ---- Dropbox ----
-  const db = window.Dropbox;
-  const elDbStato = document.getElementById('db-stato');
-  const elDbMsg = document.getElementById('db-messaggio');
-  const btnCollega = document.getElementById('db-collega');
-  const btnProva = document.getElementById('db-prova');
-  const btnScollega = document.getElementById('db-scollega');
-  const FILE_PROVA = '/prova-collegamento.json';
-
-  function messaggio(testo, tipo) {
-    elDbMsg.textContent = testo || '';
-    elDbMsg.className = 'db-messaggio' + (tipo ? ' ' + tipo : '');
-  }
-
-  function aggiornaDropbox() {
-    const si = db.collegato();
-    elDbStato.textContent = si ? 'Collegato a Dropbox.' : 'Dropbox non collegato.';
-    btnCollega.hidden = si;
-    btnProva.hidden = !si;
-    btnScollega.hidden = !si;
-  }
-
-  // Cerca library.json nella cartella dell'app (per ora mostra solo quanti oggetti contiene).
-  async function controllaLibreria() {
-    const lib = await db.leggiJSON('/library.json');
-    if (!lib) return 'Nella cartella Dropbox dell\'app non c\'è ancora library.json (lo importeremo nel prossimo passo).';
-    const elenco = Array.isArray(lib.dati) ? lib.dati : (lib.dati.items || lib.dati.oggetti || []);
-    return 'Trovato library.json con ' + elenco.length + ' oggetti.';
-  }
-
-  async function esegui(azione) {
-    [btnCollega, btnProva, btnScollega].forEach((b) => { b.disabled = true; });
-    try { await azione(); } catch (e) {
-      console.error(e);
-      messaggio(e.message || String(e), 'errore');
-    } finally {
-      [btnCollega, btnProva, btnScollega].forEach((b) => { b.disabled = false; });
-      aggiornaDropbox();
-    }
-  }
-
-  btnCollega.addEventListener('click', () => {
-    if (!navigator.onLine) { messaggio('Serve la connessione a internet per collegarsi.', 'errore'); return; }
-    esegui(() => db.avviaLogin());
-  });
-
-  // Scrive un piccolo file di prova, lo rilegge e controlla che coincida; poi verifica il controllo dei conflitti.
-  btnProva.addEventListener('click', () => esegui(async () => {
-    messaggio('Prova in corso…');
-    const esistente = await db.leggiJSON(FILE_PROVA);
-    const contenuto = { prova: 'collegamento', scritto: new Date().toISOString(), àccénti: 'è ok' };
-    const scritto = await db.scriviJSON(FILE_PROVA, contenuto, esistente ? esistente.rev : null);
-    const riletto = await db.leggiJSON(FILE_PROVA);
-    if (!riletto || riletto.dati.scritto !== contenuto.scritto || riletto.dati.àccénti !== 'è ok') {
-      throw new Error('Il file riletto non coincide con quello scritto.');
-    }
-    // Scrivere con un rev vecchio deve essere rifiutato (protezione da sovrascritture tra Mac e telefono).
-    let conflittoRilevato = false;
-    if (esistente) {
-      try { await db.scriviJSON(FILE_PROVA, { prova: 'non deve essere scritto' }, esistente.rev); } catch (e) {
-        if (!db.eConflitto(e)) throw e;
-        conflittoRilevato = true;
+    if (db.collegato()) {
+      modalita = 'dropbox';
+      try {
+        await A.carica();
+      } catch (e) {
+        console.error(e);
+        messaggio('Dropbox non raggiungibile: ' + (e.message || e), 'errore');
       }
+      if (!libri().length) usaProva();
+      else if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+    } else {
+      usaProva();
     }
-    const info = await controllaLibreria();
-    messaggio('Funziona: scrittura e rilettura riuscite (rev ' + scritto.rev + ')' +
-      (esistente ? (conflittoRilevato ? ', conflitti rilevati correttamente' : ', ATTENZIONE: conflitto NON rilevato') : '') +
-      '. ' + info, conflittoRilevato || !esistente ? 'ok' : 'errore');
-  }));
-
-  btnScollega.addEventListener('click', () => esegui(async () => {
-    await db.scollega();
-    messaggio('Scollegato. I file in Dropbox restano dove sono.');
-  }));
-
-  aggiornaDropbox();
-  esegui(async () => {
-    if (await db.completaLogin()) {
-      messaggio('Collegato! Ora premi "Prova collegamento".', 'ok');
-    }
-  });
+    render();
+  })();
 })();
