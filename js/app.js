@@ -71,15 +71,15 @@
 
   function modificabile() { return modalita === 'dropbox' && navigator.onLine && db.collegato(); }
 
-  // Codici scansionati offline in attesa: appena c'e' rete si possono completare.
+  // Libri preparati offline in attesa: appena c'e' rete si possono completare.
   function aggiornaCoda() {
     const el = $('coda');
     const c = window.Aggiungi ? window.Aggiungi.coda() : [];
     const mostra = c.length && modalita === 'dropbox' && navigator.onLine && db.collegato();
     el.hidden = !mostra;
     if (!mostra) { el.innerHTML = ''; return; }
-    el.innerHTML = `Codici scansionati offline da completare (${c.length}): ` +
-      c.map((x) => `<button type="button" data-coda="${esc(x.codice)}">${esc(x.codice)}</button>`).join(' ');
+    el.innerHTML = `Libri preparati offline da completare (${c.length}): ` +
+      c.map((x) => `<button type="button" data-coda="${esc(x.id)}">${esc(x.etichetta)}</button>`).join(' ');
     el.querySelectorAll('[data-coda]').forEach((b) => { b.onclick = () => window.Aggiungi.apri(b.dataset.coda); });
   }
 
@@ -501,7 +501,7 @@
   }
 
   // Funzioni condivise con gli altri moduli (pannello online, copertine, aggiunta).
-  window.App = { esc, norm, CAMPI, valore, autori, modificabile, render, apri, copertinaPronta };
+  window.App = { esc, norm, CAMPI, valore, autori, modificabile, render, apri, copertinaPronta, messaggio };
   $('aggiungi-btn').onclick = () => window.Aggiungi.apri();
   $('backup-btn').onclick = () => window.Backup.apri();
 

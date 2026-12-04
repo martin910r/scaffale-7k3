@@ -1,5 +1,7 @@
 // Aggiunta di un libro: a mano, con il codice a barre (fotocamera), con la foto della copertina
 // (anche da inviare a Google Lens) e completamento dei dati online con fonte.
+// Senza rete: si compilano tutti i campi (anche la foto) e il libro va IN CODA sul dispositivo;
+// quando torna la rete si riapre gia' compilato, si completa online e si conferma.
 (function () {
   'use strict';
 
@@ -10,18 +12,31 @@
   let flusso = null;
   let inScansione = false;
   let foto = null;
-  let daCoda = null; // codice preso dalla coda dei codici scansionati offline
+  let voceCoda = null; // libro ripreso dalla coda (id della voce)
 
-  // ---------- coda dei codici scansionati senza rete ----------
+  // ---------- coda dei libri preparati senza rete ----------
+  // Dati in localStorage; le foto (troppo grandi per localStorage) nella cache 'libreria-coda'.
   const CHIAVE_CODA = 'libreria.coda';
-  function coda() { try { return JSON.parse(localStorage.getItem(CHIAVE_CODA)) || []; } catch (e) { return []; } }
-  function salvaCoda(c) { localStorage.setItem(CHIAVE_CODA, JSON.stringify(c)); if (window.App) window.App.render(); }
-  function mettiInCoda(codice) {
-    const c = coda();
-    if (!c.some((x) => x.codice === codice)) c.push({ codice, quando: new Date().toISOString() });
-    salvaCoda(c);
+  const CACHE_CODA = 'libreria-coda';
+
+  function coda() {
+    let c = [];
+    try { c = JSON.parse(localStorage.getItem(CHIAVE_CODA)) || []; } catch (e) { c = []; }
+    // Voci della versione precedente (solo codice): convertite.
+    return c.map((x) => (x.id ? x : { id: 'c' + x.codice, quando: x.quando, etichetta: x.codice, bozza: { ean: x.codice }, foto: false }));
   }
-  function togliDaCoda(codice) { salvaCoda(coda().filter((x) => x.codice !== codice)); }
+  function salvaCoda(c) { localStorage.setItem(CHIAVE_CODA, JSON.stringify(c)); if (window.App) window.App.render(); }
+
+  async function togliDaCoda(id) {
+    salvaCoda(coda().filter((x) => x.id !== id));
+    if ('caches' in window) { const ca = await caches.open(CACHE_CODA); await ca.delete('coda/' + id + '.jpg'); }
+  }
+
+  async function fotoInCoda(id) {
+    if (!('caches' in window)) return null;
+    const r = await (await caches.open(CACHE_CODA)).match('coda/' + id + '.jpg');
+    return r ? r.blob() : null;
+  }
 
   function nuovaBozza() {
     return {
@@ -33,6 +48,7 @@
 
   function messaggio(t, tipo) {
     const el = $('ag-msg');
+    if (!el) return;
     el.textContent = t || '';
     el.className = 'nota' + (tipo ? ' ' + tipo : '');
   }
@@ -42,6 +58,7 @@
     const { CAMPI } = window.App;
     CAMPI.forEach((c) => {
       const el = $('ag_' + c.k);
+      if (!el) return;
       let v = el.value.trim();
       if (c.k === 'creators') v = v.split('\n').map((s) => s.trim()).filter(Boolean).join('\n');
       if (c.num) { const n = Number(v.replace(',', '.')); v = v === '' || !Number.isFinite(n) ? null : n; }
@@ -50,6 +67,8 @@
         bozza[c.k] = v;
       }
     });
+    const f = $('ag-firmato');
+    if (f) bozza.signed = f.checked;
   }
 
   function scriviModulo() {
@@ -58,18 +77,20 @@
       $('ag_' + c.k).value = bozza[c.k] == null ? '' : String(bozza[c.k]);
       $('ag_f_' + c.k).innerHTML = bozza.fonti[c.k] ? `<span class="fonte">da ${esc(bozza.fonti[c.k])}</span>` : '';
     });
+    $('ag-firmato').checked = !!bozza.signed;
   }
 
   // Il codice scritto o scansionato riempie ISBN (10 cifre) ed EAN (13 cifre).
   function usaCodice(testo) {
     const F = window.Fonti;
     const c = F.pulisci(testo);
+    if (!c) return;
     const tredici = F.codici({ isbn: c, ean: '' })[0] || F.codici({ isbn: '', ean: c })[0];
     if (tredici) Object.assign(bozza, F.campiCodice(tredici));
     else bozza.ean = c;
     scriviModulo();
     controllaDoppione();
-    if (scelta) scelta.cercaOnline();
+    if (scelta && navigator.onLine) scelta.cercaOnline();
   }
 
   function controllaDoppione() {
@@ -90,7 +111,8 @@
     if (flusso) { flusso.getTracks().forEach((t) => t.stop()); flusso = null; }
     const v = $('ag-video');
     if (v) { v.srcObject = null; v.hidden = true; }
-    $('ag-scansiona').textContent = 'Scansiona codice a barre';
+    const b = $('ag-scansiona');
+    if (b) b.textContent = 'Scansiona codice a barre';
   }
 
   async function scansiona() {
@@ -120,8 +142,8 @@
             fermaScansione();
             if (navigator.vibrate) navigator.vibrate(80);
             $('ag-codice').value = codice;
-            if (!navigator.onLine) { messaggio('Codice letto: ' + codice + '. Premi "Metti in coda".', 'ok'); return; }
             usaCodice(codice);
+            if (!navigator.onLine) { messaggio('Codice letto: ' + codice + '. Completa gli altri campi se vuoi, poi premi "Salva in coda".', 'ok'); return; }
             messaggio('Codice letto: ' + codice + '. Cerco i dati online…', 'ok');
             if (!controllaDoppione()) cercaOnline();
             return;
@@ -143,8 +165,10 @@
     foto = f;
     try {
       await scelta.aggiungiImmagine(f, 'Foto dal telefono');
-      $('ag-lens').hidden = false;
-      messaggio('Foto aggiunta alle copertine. Puoi usarla come copertina, o inviarla a Google Lens per riconoscere il libro.');
+      $('ag-lens').hidden = !navigator.onLine;
+      messaggio(navigator.onLine
+        ? 'Foto aggiunta alle copertine. Puoi usarla come copertina, o inviarla a Google Lens per riconoscere il libro.'
+        : 'Foto aggiunta: verrà salvata in coda insieme al libro.');
     } catch (x) { messaggio('Foto non leggibile.', 'errore'); }
   }
 
@@ -167,6 +191,7 @@
   // ---------- ricerca online ----------
   function cercaOnline() {
     leggiModulo();
+    if (!navigator.onLine) { messaggio('Sei offline: la ricerca online sarà possibile quando torna la rete.', 'errore'); return; }
     const codice = $('ag-codice').value.trim();
     if (codice && !window.Fonti.codici(bozza).length) usaCodice(codice);
     if (!window.Fonti.codici(bozza).length && !bozza.title) {
@@ -178,10 +203,31 @@
   }
 
   // ---------- salvataggio ----------
+  // Senza rete: il libro (con l'eventuale foto) va in coda su questo dispositivo.
+  async function salvaInCoda() {
+    leggiModulo();
+    const codice = $('ag-codice').value.trim();
+    if (codice && !window.Fonti.codici(bozza).length && !bozza.ean) usaCodice(codice);
+    if (!bozza.title && !bozza.isbn && !bozza.ean) { messaggio('Scrivi almeno il titolo o il codice.', 'errore'); return; }
+    const id = voceCoda || ('q' + Date.now());
+    const cop = scelta.scelta();
+    let conFoto = false;
+    if (cop && cop.blob && 'caches' in window) {
+      const ca = await caches.open(CACHE_CODA);
+      await ca.put('coda/' + id + '.jpg', new Response(cop.blob, { headers: { 'Content-Type': 'image/jpeg' } }));
+      conFoto = true;
+    }
+    const voce = { id, quando: new Date().toISOString(), etichetta: bozza.title || bozza.ean || bozza.isbn, bozza: JSON.parse(JSON.stringify(bozza)), foto: conFoto };
+    salvaCoda(coda().filter((x) => x.id !== id).concat(voce));
+    chiudi();
+    window.App.messaggio('"' + voce.etichetta + '" salvato in coda: lo completerai quando torna la rete.', 'ok');
+  }
+
   async function salva() {
     const App = window.App;
     leggiModulo();
-    if (!App.modificabile()) { messaggio('Per aggiungere serve Dropbox collegato e la connessione a internet.', 'errore'); return; }
+    if (!navigator.onLine) { await salvaInCoda(); return; }
+    if (!App.modificabile()) { messaggio('Per aggiungere serve Dropbox collegato.', 'errore'); return; }
     if (!bozza.title) { messaggio('Il titolo è obbligatorio.', 'errore'); $('ag_title').focus(); return; }
     if (controllaDoppione() && !confirm('Questo codice è già nella libreria. Aggiungere comunque un altro esemplare?')) return;
     const n = App.norm;
@@ -209,8 +255,7 @@
         nuovo.cover_custom = cop.fonte !== 'Open Library';
       }
       const o = window.Archivio.aggiungi(nuovo);
-      const codiciNuovo = window.Fonti.codici(o);
-      salvaCoda(coda().filter((x) => x.codice !== daCoda && !window.Fonti.codici({ isbn: x.codice, ean: '' }).some((c) => codiciNuovo.includes(c))));
+      if (voceCoda) await togliDaCoda(voceCoda);
       chiudi();
       App.render();
       App.apri(o.id);
@@ -228,54 +273,40 @@
     if ($('aggiungi').open) $('aggiungi').close();
   }
 
-  // Senza rete: solo lettura del codice e coda (i dati si cercano quando torna la connessione).
-  function apriOffline() {
+  function elencoCoda() {
     const { esc } = window.App;
-    bozza = nuovaBozza();
-    daCoda = null;
-    const disegnaCoda = () => {
-      const c = coda();
-      $('ag-coda').innerHTML = c.length
-        ? '<h3>In coda</h3>' + c.map((x) => `<div class="prop"><span>${esc(x.codice)}</span><button type="button" data-togli="${esc(x.codice)}">Togli</button></div>`).join('')
-        : '';
-      $('ag-coda').querySelectorAll('[data-togli]').forEach((b) => { b.onclick = () => { togliDaCoda(b.dataset.togli); disegnaCoda(); }; });
-    };
-    $('ag-corpo').innerHTML =
-      '<h2>Aggiungi un libro</h2>' +
-      '<p class="nota errore">Sei offline: scansiona o scrivi il codice e mettilo in coda. Appena torna la connessione l\'app ti proporrà di completarlo.</p>' +
-      '<div class="row" style="margin-top:0"><input id="ag-codice" placeholder="ISBN / codice a barre" inputmode="numeric" autocomplete="off">' +
-      '<button type="button" id="ag-scansiona">Scansiona codice a barre</button></div>' +
-      '<video id="ag-video" hidden playsinline muted></video>' +
-      '<div class="row"><button type="button" id="ag-in-coda" class="primario">Metti in coda</button></div>' +
-      '<p id="ag-msg" class="nota" role="status"></p><div id="ag-coda"></div>';
-    $('ag-scansiona').onclick = scansiona;
-    $('ag-in-coda').onclick = () => {
-      const c = window.Fonti.pulisci($('ag-codice').value);
-      if (c.length < 8) { messaggio('Scrivi o scansiona prima un codice.', 'errore'); return; }
-      mettiInCoda(c);
-      $('ag-codice').value = '';
-      messaggio('Codice ' + c + ' messo in coda.', 'ok');
-      disegnaCoda();
-    };
-    disegnaCoda();
-    $('aggiungi').showModal();
+    const el = $('ag-coda');
+    const c = coda();
+    el.innerHTML = c.length && !navigator.onLine
+      ? '<h3>Già in coda su questo dispositivo</h3>' + c.map((x) => `<div class="prop"><span>${esc(x.etichetta)}${x.foto ? ' · con foto' : ''}</span>` +
+          `<button type="button" data-togli="${esc(x.id)}">Togli</button></div>`).join('')
+      : '';
+    el.querySelectorAll('[data-togli]').forEach((b) => {
+      b.onclick = async () => { if (confirm('Togliere questo libro dalla coda?')) { await togliDaCoda(b.dataset.togli); elencoCoda(); } };
+    });
   }
 
-  function apri(codiceDaCoda) {
+  // idCoda: se indicato, riapre un libro preparato offline.
+  async function apri(idCoda) {
     const { CAMPI, esc } = window.App;
-    if (!navigator.onLine) { apriOffline(); return; }
+    const online = navigator.onLine;
     bozza = nuovaBozza();
     foto = null;
-    daCoda = codiceDaCoda || null;
+    const voce = idCoda ? coda().find((x) => x.id === idCoda) : null;
+    voceCoda = voce ? voce.id : null;
+    if (voce) Object.assign(bozza, voce.bozza, { fonti: Object.assign({}, voce.bozza.fonti) });
+
     $('ag-corpo').innerHTML =
-      '<h2>Aggiungi un libro</h2>' +
+      `<h2>${voce ? 'Completa e aggiungi' : 'Aggiungi un libro'}</h2>` +
+      (online ? '' : '<p class="nota errore">Sei offline: compila quello che vuoi e premi "Salva in coda". Quando torna la rete lo ritroverai in alto, da completare e confermare.</p>') +
+      (voce ? `<p class="nota">Preparato offline il ${esc(new Date(voce.quando).toLocaleString('it-IT'))}.</p>` : '') +
       '<div class="row" style="margin-top:0"><input id="ag-codice" placeholder="ISBN / codice a barre" inputmode="numeric" autocomplete="off">' +
       '<button type="button" id="ag-scansiona">Scansiona codice a barre</button></div>' +
       '<video id="ag-video" hidden playsinline muted></video>' +
       '<p id="ag-doppione" class="nota errore" hidden></p>' +
       '<div class="row"><label class="bottone">Foto della copertina<input type="file" id="ag-foto" accept="image/*" capture="environment" hidden></label>' +
       '<button type="button" id="ag-lens" hidden>Cerca con Google Lens</button>' +
-      '<button type="button" id="ag-cerca" class="primario">Cerca online</button></div>' +
+      (online ? '<button type="button" id="ag-cerca" class="primario">Cerca online</button>' : '') + '</div>' +
       '<p id="ag-msg" class="nota" role="status"></p>' +
       '<div id="ag-online"></div>' +
       '<div class="fl">' + CAMPI.map((c) => `<label for="ag_${c.k}">${esc(c.l)}</label><div>` +
@@ -283,7 +314,9 @@
           : `<input id="ag_${c.k}"${c.num ? ' inputmode="decimal"' : ''}>`) + `<span id="ag_f_${c.k}"></span></div>`).join('') + '</div>' +
       '<label class="chk"><input type="checkbox" id="ag-firmato"> Firmato</label>' +
       '<div id="ag-cop"></div>' +
-      '<div class="azioni-fisse"><button type="button" id="ag-salva" class="primario">Aggiungi alla libreria</button></div>';
+      '<div id="ag-coda"></div>' +
+      `<div class="azioni-fisse"><button type="button" id="ag-salva" class="primario">${online ? 'Aggiungi alla libreria' : 'Salva in coda'}</button>` +
+      (voce ? '<button type="button" id="ag-scarta">Togli dalla coda</button>' : '') + '</div>';
 
     pannello = window.PannelloOnline.crea({
       record: () => bozza,
@@ -298,23 +331,36 @@
       conferma: async () => {}
     });
     scelta.monta($('ag-cop'));
-    scelta.prepara();
+    scriviModulo();
+    if (online) scelta.prepara(); else scelta.monta($('ag-cop'));
 
+    $('ag-codice').value = bozza.ean || bozza.isbn || '';
     $('ag-codice').onchange = () => usaCodice($('ag-codice').value);
-    $('ag-codice').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); usaCodice($('ag-codice').value); cercaOnline(); } };
+    $('ag-codice').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); usaCodice($('ag-codice').value); if (navigator.onLine) cercaOnline(); } };
     $('ag-scansiona').onclick = scansiona;
     $('ag-foto').onchange = fotoScelta;
     $('ag-lens').onclick = googleLens;
-    $('ag-cerca').onclick = cercaOnline;
+    if ($('ag-cerca')) $('ag-cerca').onclick = cercaOnline;
     $('ag-salva').onclick = salva;
-    $('ag-firmato').onchange = () => { bozza.signed = $('ag-firmato').checked; };
+    if ($('ag-scarta')) $('ag-scarta').onclick = async () => {
+      if (!confirm('Togliere questo libro dalla coda senza aggiungerlo?')) return;
+      await togliDaCoda(voceCoda);
+      chiudi();
+    };
     $('aggiungi').querySelectorAll('.fl input, .fl textarea').forEach((x) => { x.onchange = leggiModulo; });
+    elencoCoda();
     $('aggiungi').showModal();
-    if (daCoda) {
-      $('ag-codice').value = daCoda;
-      usaCodice(daCoda);
-      messaggio('Codice dalla coda: ' + daCoda + '. Cerco i dati online…');
-      if (!controllaDoppione()) cercaOnline();
+
+    if (voce) {
+      if (voce.foto) {
+        const b = await fotoInCoda(voce.id);
+        if (b) { foto = b; await scelta.aggiungiImmagine(b, 'Foto dal telefono'); $('ag-lens').hidden = !online; }
+      }
+      if (online) {
+        controllaDoppione();
+        messaggio('Cerco online i dati mancanti: non cambio nulla di quello che hai scritto senza il tuo clic.');
+        if (window.Fonti.codici(bozza).length || bozza.title) pannello.avvia();
+      }
     }
   }
 
