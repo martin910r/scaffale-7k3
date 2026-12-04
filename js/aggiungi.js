@@ -1,0 +1,268 @@
+// Aggiunta di un libro: a mano, con il codice a barre (fotocamera), con la foto della copertina
+// (anche da inviare a Google Lens) e completamento dei dati online con fonte.
+(function () {
+  'use strict';
+
+  const $ = (id) => document.getElementById(id);
+  let bozza = null;
+  let pannello = null;
+  let scelta = null;
+  let flusso = null;
+  let inScansione = false;
+  let foto = null;
+
+  function nuovaBozza() {
+    return {
+      id: '', type: 'Book', title: '', creators: '', publisher: '', year: null, format: '', language: '', pages: null,
+      edition: '', isbn: '', ean: '', genre: '', height_cm: null, width_cm: null, depth_cm: null, weight_g: null,
+      notes: '', signed: false, cover_file: null, cover_custom: false, gift: null, loan: null, raw: {}, fonti: {}
+    };
+  }
+
+  function messaggio(t, tipo) {
+    const el = $('ag-msg');
+    el.textContent = t || '';
+    el.className = 'nota' + (tipo ? ' ' + tipo : '');
+  }
+
+  // ---------- modulo <-> bozza ----------
+  function leggiModulo() {
+    const { CAMPI } = window.App;
+    CAMPI.forEach((c) => {
+      const el = $('ag_' + c.k);
+      let v = el.value.trim();
+      if (c.k === 'creators') v = v.split('\n').map((s) => s.trim()).filter(Boolean).join('\n');
+      if (c.num) { const n = Number(v.replace(',', '.')); v = v === '' || !Number.isFinite(n) ? null : n; }
+      if (bozza[c.k] !== v && !(v === '' && bozza[c.k] == null)) {
+        if (bozza.fonti[c.k] && String(bozza[c.k]) !== String(v)) delete bozza.fonti[c.k]; // riscritto a mano
+        bozza[c.k] = v;
+      }
+    });
+  }
+
+  function scriviModulo() {
+    const { CAMPI, esc } = window.App;
+    CAMPI.forEach((c) => {
+      $('ag_' + c.k).value = bozza[c.k] == null ? '' : String(bozza[c.k]);
+      $('ag_f_' + c.k).innerHTML = bozza.fonti[c.k] ? `<span class="fonte">da ${esc(bozza.fonti[c.k])}</span>` : '';
+    });
+  }
+
+  // Il codice scritto o scansionato riempie ISBN (10 cifre) ed EAN (13 cifre).
+  function usaCodice(testo) {
+    const F = window.Fonti;
+    const c = F.pulisci(testo);
+    const tredici = F.codici({ isbn: c, ean: '' })[0] || F.codici({ isbn: '', ean: c })[0];
+    if (tredici) Object.assign(bozza, F.campiCodice(tredici));
+    else bozza.ean = c;
+    scriviModulo();
+    controllaDoppione();
+    if (scelta) scelta.cercaOnline();
+  }
+
+  function controllaDoppione() {
+    const { esc } = window.App;
+    const F = window.Fonti;
+    const miei = F.codici(bozza);
+    const el = $('ag-doppione');
+    const gia = miei.length ? window.Archivio.oggetti().find((o) => o.type === 'Book' && !o.deleted && F.codici(o).some((x) => miei.includes(x))) : null;
+    el.innerHTML = gia ? `Attenzione: questo codice è già nella tua libreria: <b>${esc(gia.title)}</b> <button type="button" id="ag-apri">Apri</button>` : '';
+    el.hidden = !gia;
+    if (gia) $('ag-apri').onclick = () => { chiudi(); window.App.apri(gia.id); };
+    return gia;
+  }
+
+  // ---------- fotocamera: codice a barre ----------
+  function fermaScansione() {
+    inScansione = false;
+    if (flusso) { flusso.getTracks().forEach((t) => t.stop()); flusso = null; }
+    const v = $('ag-video');
+    if (v) { v.srcObject = null; v.hidden = true; }
+    $('ag-scansiona').textContent = 'Scansiona codice a barre';
+  }
+
+  async function scansiona() {
+    if (inScansione) { fermaScansione(); return; }
+    if (!('BarcodeDetector' in window)) {
+      messaggio('La lettura del codice a barre non è disponibile in questo browser (sul telefono funziona con Chrome). Scrivi il codice a mano.', 'errore');
+      return;
+    }
+    try {
+      const formati = await window.BarcodeDetector.getSupportedFormats();
+      const voluti = ['ean_13', 'ean_8', 'upc_a', 'upc_e'].filter((f) => formati.includes(f));
+      const rilevatore = new window.BarcodeDetector({ formats: voluti.length ? voluti : undefined });
+      flusso = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      const v = $('ag-video');
+      v.srcObject = flusso;
+      v.hidden = false;
+      await v.play();
+      inScansione = true;
+      $('ag-scansiona').textContent = 'Ferma fotocamera';
+      messaggio('Inquadra il codice a barre sul retro del libro…');
+      const giro = async () => {
+        if (!inScansione) return;
+        try {
+          const r = await rilevatore.detect(v);
+          if (r.length) {
+            const codice = r[0].rawValue;
+            fermaScansione();
+            if (navigator.vibrate) navigator.vibrate(80);
+            $('ag-codice').value = codice;
+            usaCodice(codice);
+            messaggio('Codice letto: ' + codice + '. Cerco i dati online…', 'ok');
+            if (!controllaDoppione()) cercaOnline();
+            return;
+          }
+        } catch (e) { /* fotogramma non leggibile: riprova */ }
+        setTimeout(giro, 200);
+      };
+      giro();
+    } catch (e) {
+      fermaScansione();
+      messaggio('Fotocamera non disponibile (' + (e.message || e.name) + '). Controlla di aver dato il permesso alla fotocamera.', 'errore');
+    }
+  }
+
+  // ---------- foto della copertina e Google Lens ----------
+  async function fotoScelta(e) {
+    const f = e.target.files[0];
+    if (!f) return;
+    foto = f;
+    try {
+      await scelta.aggiungiImmagine(f, 'Foto dal telefono');
+      $('ag-lens').hidden = false;
+      messaggio('Foto aggiunta alle copertine. Puoi usarla come copertina, o inviarla a Google Lens per riconoscere il libro.');
+    } catch (x) { messaggio('Foto non leggibile.', 'errore'); }
+  }
+
+  async function googleLens() {
+    if (!foto) return;
+    const file = foto instanceof File ? foto : new File([foto], 'copertina.jpg', { type: 'image/jpeg' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file] });
+        messaggio('Nel menu di condivisione scegli "Google Lens" (o "Google"). Quando hai trovato titolo e autore, scrivili qui e premi "Cerca online".');
+        return;
+      } catch (e) {
+        if (e.name === 'AbortError') return;
+      }
+    }
+    window.open('https://lens.google.com/', '_blank', 'noopener');
+    messaggio('Si è aperto Google Lens: carica lì la foto. Quando hai trovato titolo e autore, scrivili qui e premi "Cerca online".');
+  }
+
+  // ---------- ricerca online ----------
+  function cercaOnline() {
+    leggiModulo();
+    const codice = $('ag-codice').value.trim();
+    if (codice && !window.Fonti.codici(bozza).length) usaCodice(codice);
+    if (!window.Fonti.codici(bozza).length && !bozza.title) {
+      messaggio('Scrivi il codice (ISBN/EAN) oppure almeno il titolo, poi premi "Cerca online".', 'errore');
+      return;
+    }
+    messaggio('');
+    pannello.avvia();
+  }
+
+  // ---------- salvataggio ----------
+  async function salva() {
+    const App = window.App;
+    leggiModulo();
+    if (!App.modificabile()) { messaggio('Per aggiungere serve Dropbox collegato e la connessione a internet.', 'errore'); return; }
+    if (!bozza.title) { messaggio('Il titolo è obbligatorio.', 'errore'); $('ag_title').focus(); return; }
+    if (controllaDoppione() && !confirm('Questo codice è già nella libreria. Aggiungere comunque un altro esemplare?')) return;
+    const n = App.norm;
+    const stesso = window.Archivio.oggetti().find((o) => o.type === 'Book' && !o.deleted && n(o.title) === n(bozza.title) && n(App.autori(o)) === n(bozza.creators.split('\n').join(', ')));
+    if (stesso && !confirm('Esiste già "' + stesso.title + '" dello stesso autore. Aggiungere comunque?')) return;
+
+    const bottone = $('ag-salva');
+    bottone.disabled = true;
+    try {
+      const nuovo = JSON.parse(JSON.stringify(bozza));
+      nuovo.id = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())).toUpperCase();
+      const cop = scelta.scelta();
+      if (cop) {
+        messaggio('Carico la copertina in Dropbox…');
+        let blob = cop.blob;
+        if (!blob) {
+          const r = await fetch(cop.url);
+          if (!r.ok) throw new Error('copertina non scaricabile');
+          blob = await r.blob();
+        }
+        const j = await window.SceltaCopertine.inJpeg(blob, false);
+        nuovo.cover_file = 'covers/' + nuovo.id + '.jpg';
+        await window.Dropbox.carica('/' + nuovo.cover_file, j.blob, null);
+        nuovo.cover_source = cop.fonte;
+        nuovo.cover_custom = cop.fonte !== 'Open Library';
+      }
+      const o = window.Archivio.aggiungi(nuovo);
+      chiudi();
+      App.render();
+      App.apri(o.id);
+      if (o.cover_file) window.Copertine.aggiornaUna(o, App.copertinaPronta);
+    } catch (e) {
+      console.error(e);
+      messaggio('Libro non aggiunto: ' + (e.message || e), 'errore');
+    }
+    bottone.disabled = false;
+  }
+
+  // ---------- apertura / chiusura ----------
+  function chiudi() {
+    fermaScansione();
+    if ($('aggiungi').open) $('aggiungi').close();
+  }
+
+  function apri() {
+    const { CAMPI, esc } = window.App;
+    bozza = nuovaBozza();
+    foto = null;
+    $('ag-corpo').innerHTML =
+      '<h2>Aggiungi un libro</h2>' +
+      '<div class="row" style="margin-top:0"><input id="ag-codice" placeholder="ISBN / codice a barre" inputmode="numeric" autocomplete="off">' +
+      '<button type="button" id="ag-scansiona">Scansiona codice a barre</button></div>' +
+      '<video id="ag-video" hidden playsinline muted></video>' +
+      '<p id="ag-doppione" class="nota errore" hidden></p>' +
+      '<div class="row"><label class="bottone">Foto della copertina<input type="file" id="ag-foto" accept="image/*" capture="environment" hidden></label>' +
+      '<button type="button" id="ag-lens" hidden>Cerca con Google Lens</button>' +
+      '<button type="button" id="ag-cerca" class="primario">Cerca online</button></div>' +
+      '<p id="ag-msg" class="nota" role="status"></p>' +
+      '<div id="ag-online"></div>' +
+      '<div class="fl">' + CAMPI.map((c) => `<label for="ag_${c.k}">${esc(c.l)}</label><div>` +
+        (c.area ? `<textarea id="ag_${c.k}" rows="2"${c.aiuto ? ` placeholder="${esc(c.aiuto)}"` : ''}></textarea>`
+          : `<input id="ag_${c.k}"${c.num ? ' inputmode="decimal"' : ''}>`) + `<span id="ag_f_${c.k}"></span></div>`).join('') + '</div>' +
+      '<label class="chk"><input type="checkbox" id="ag-firmato"> Firmato</label>' +
+      '<div id="ag-cop"></div>' +
+      '<div class="azioni-fisse"><button type="button" id="ag-salva" class="primario">Aggiungi alla libreria</button></div>';
+
+    pannello = window.PannelloOnline.crea({
+      record: () => bozza,
+      applica: (cambi) => { Object.assign(bozza, cambi); scriviModulo(); controllaDoppione(); if (scelta) scelta.cercaOnline(); },
+      copertineTrovate: (ids) => scelta.aggiungiOpenLibrary(ids)
+    });
+    pannello.monta($('ag-online'));
+    scelta = window.SceltaCopertine.crea({
+      dati: () => { leggiModulo(); return { titolo: bozza.title, autori: bozza.creators, codici: window.Fonti.codici(bozza) }; },
+      attuale: null,
+      senzaConferma: true,
+      conferma: async () => {}
+    });
+    scelta.monta($('ag-cop'));
+    scelta.prepara();
+
+    $('ag-codice').onchange = () => usaCodice($('ag-codice').value);
+    $('ag-codice').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); usaCodice($('ag-codice').value); cercaOnline(); } };
+    $('ag-scansiona').onclick = scansiona;
+    $('ag-foto').onchange = fotoScelta;
+    $('ag-lens').onclick = googleLens;
+    $('ag-cerca').onclick = cercaOnline;
+    $('ag-salva').onclick = salva;
+    $('ag-firmato').onchange = () => { bozza.signed = $('ag-firmato').checked; };
+    $('aggiungi').querySelectorAll('.fl input, .fl textarea').forEach((x) => { x.onchange = leggiModulo; });
+    $('aggiungi').showModal();
+  }
+
+  $('ag-chiudi').onclick = chiudi;
+  $('aggiungi').addEventListener('close', fermaScansione);
+  window.Aggiungi = { apri };
+})();

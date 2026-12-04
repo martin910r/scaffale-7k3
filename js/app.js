@@ -48,6 +48,8 @@
   const autori = (o) => String(valore(o, 'creators') || '').split('\n').map((s) => s.trim()).filter(Boolean).join(', ');
   const prestato = (o) => !!(o.loan && o.loan.is_loaned);
   const regalo = (o) => !!(o.gift && o.gift.is_gift);
+  // "Firmato": dal campo signed se l'hai impostato, altrimenti dall'export originale (isSigned).
+  const firmato = (o) => (Object.prototype.hasOwnProperty.call(o, 'signed') ? !!o.signed : String((o.raw || {}).isSigned) === '1');
   const norm = (s) => String(s == null ? '' : s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
   let modalita = 'prova'; // 'prova' (dati inventati) oppure 'dropbox'
@@ -73,6 +75,7 @@
     const si = db.collegato();
     $('db-collega').hidden = si;
     $('db-scollega').hidden = !si;
+    $('aggiungi-btn').hidden = !modificabile();
     $('db-stato').textContent = si ? (navigator.onLine ? 'Dropbox collegato' : 'Offline: sola consultazione') : '';
     $('avviso').textContent = modalita === 'prova'
       ? '· Libri di prova (inventati): collega Dropbox per vedere i tuoi.'
@@ -80,7 +83,7 @@
   }
 
   // ---------- elenco ----------
-  function libri() { return A.oggetti().filter((o) => o.type === 'Book'); }
+  function libri() { return A.oggetti().filter((o) => o.type === 'Book' && !o.deleted); }
 
   function elencoFiltrato() {
     const q = norm($('cerca').value.trim());
@@ -88,7 +91,7 @@
     const f = $('filtra').value;
     const L = libri().filter((o) =>
       (!q || norm([o.title, autori(o), o.publisher, o.isbn, o.ean].join(' ')).includes(q)) &&
-      (f === '' || (f === 'l' && prestato(o)) || (f === 'r' && regalo(o))));
+      (f === '' || (f === 'l' && prestato(o)) || (f === 'r' && regalo(o)) || (f === 's' && firmato(o))));
     const confronta = (a, b) => a.localeCompare(b, 'it', { sensitivity: 'base' });
     if (s === 'a') L.sort((x, y) => confronta(autori(x) || '~', autori(y) || '~') || confronta(x.title || '', y.title || ''));
     if (s === 't') L.sort((x, y) => confronta(x.title || '', y.title || ''));
@@ -99,7 +102,8 @@
   function etichette(o) {
     return [
       prestato(o) ? 'Prestato' + (o.loan.to ? ' a ' + o.loan.to : '') : '',
-      regalo(o) ? 'Regalo' + (o.gift.from ? ' di ' + o.gift.from : '') : ''
+      regalo(o) ? 'Regalo' + (o.gift.from ? ' di ' + o.gift.from : '') : '',
+      firmato(o) ? 'Firmato' : ''
     ].filter(Boolean);
   }
 
@@ -229,12 +233,62 @@
     return v == null || v === '' ? '—' : String(v);
   }
 
+  // ---------- ricerca online e copertine (un pannello per libro, conservato tra un ridisegno e l'altro) ----------
+  const pannelli = new Map();
+  const sceltaCop = new Map();
+
+  function pannelloPer(id) {
+    if (!pannelli.has(id)) {
+      pannelli.set(id, window.PannelloOnline.crea({
+        record: () => A.trova(id),
+        applica: (cambi) => { A.modifica(id, cambi); if (cur === id) { meta(); disegna(); } render(); },
+        copertineTrovate: (ids) => { const s = sceltaCop.get(id); if (s) s.aggiungiOpenLibrary(ids); }
+      }));
+    }
+    return pannelli.get(id);
+  }
+
+  function sceltaPer(id) {
+    if (!sceltaCop.has(id)) {
+      const s = window.SceltaCopertine.crea({
+        dati: () => { const o = A.trova(id); return { titolo: o.title, autori: o.creators, codici: window.Fonti.codici(o) }; },
+        attuale: async () => {
+          const o = A.trova(id);
+          const url = grandi.get(id) || (o.cover_file ? await C.originale(o) : null);
+          return url ? { url, etichetta: 'Attuale' } : null;
+        },
+        conferma: async (scelta) => {
+          const o = A.trova(id);
+          const file = 'covers/' + id + '-' + Date.now() + '.jpg';
+          await db.carica('/' + file, scelta.blob, null); // file nuovo: l'originale non viene toccato
+          A.modifica(id, {
+            cover_file: file,
+            cover_history: (o.cover_history || []).concat(o.cover_file ? [o.cover_file] : []),
+            cover_source: scelta.fonte,
+            cover_custom: scelta.fonte === 'Caricata da te'
+          });
+          grandi.delete(id);
+          info.delete(id);
+          await C.aggiornaUna(A.trova(id), copertinaPronta);
+          if (cur === id) { preparaInfo(id).then(disegna); }
+          render();
+        }
+      });
+      sceltaCop.set(id, s);
+      s.prepara();
+    }
+    return sceltaCop.get(id);
+  }
+
+
   function meta() {
     const o = A.trova(cur);
     if (!o) return;
     const puo = modificabile();
     const righe = CAMPI.map((c) => {
-      if (!inModifica) return `<label>${esc(c.l)}</label><div class="v">${esc(testoCampo(o, c))}</div>`;
+      const fonte = o.fonti && o.fonti[c.k];
+      if (!inModifica) return `<label>${esc(c.l)}</label><div class="v">${esc(testoCampo(o, c))}` +
+        (fonte ? ` <span class="fonte">da ${esc(fonte)}</span>` : '') + '</div>';
       const v = valore(o, c.k);
       const testo = v == null ? '' : String(v);
       return `<label for="f_${c.k}">${esc(c.l)}</label>` + (c.area
@@ -249,10 +303,11 @@
     $('meta').innerHTML =
       `<h2>${esc(o.title)}</h2><p>${esc(autori(o))}</p>` +
       `<div class="fl">${righe}</div>` +
-      `<div class="row">${inModifica
-        ? '<button id="salva" type="button" class="primario">Salva</button><button id="annulla" type="button">Annulla</button>'
-        : `<button id="modifica" type="button"${dis}>Modifica</button>`}</div>` +
+      (inModifica ? '' : `<div class="row"><button id="modifica" type="button"${dis}>Modifica</button>` +
+          `<button id="cerca-online" type="button"${dis}>Cerca dati online</button></div>`) +
       (perche ? `<p class="nota">${esc(perche)}</p>` : '') +
+      '<div id="online"></div>' +
+      `<div class="sec"><label class="chk"><input type="checkbox" id="firmato"${firmato(o) ? ' checked' : ''}${dis}> Firmato</label></div>` +
       `<div class="sec"><h3>Prestito</h3><label class="chk"><input type="checkbox" id="lo"${prestato(o) ? ' checked' : ''}${dis}> Prestato</label>` +
       `<div class="fl"><label for="lt">A chi</label><input id="lt" value="${esc(loan.to)}"${dis}>` +
       `<label for="lw">Dal</label><input id="lw" type="date" value="${esc(loan.since)}"${dis}></div></div>` +
@@ -260,7 +315,11 @@
       `<div class="fl"><label for="gf">Da chi</label><input id="gf" value="${esc(gift.from)}"${dis}>` +
       `<label for="gw">Quando</label><input id="gw" value="${esc(gift.when)}"${dis}></div>` +
       (gift.original_note ? `<p class="nota">Nota originale: ${esc(gift.original_note)}</p>` : '') + '</div>' +
-      (o.modified_at ? `<p class="nota">Ultima modifica: ${esc(new Date(o.modified_at).toLocaleString('it-IT'))}</p>` : '');
+      (o.modified_at ? `<p class="nota">Ultima modifica: ${esc(new Date(o.modified_at).toLocaleString('it-IT'))}</p>` : '') +
+      (inModifica
+        ? '<div class="azioni-fisse"><button id="salva" type="button" class="primario">Salva</button><button id="annulla" type="button">Annulla</button></div>'
+        : `<div class="sec"><div class="row"><button id="elimina" type="button"${dis}>Elimina libro</button></div></div>`);
+    copertinaUI(o, puo);
 
     const id = o.id;
     const cambiaPrestito = () => { A.modifica(id, { loan: { is_loaned: $('lo').checked, to: $('lt').value.trim(), since: $('lw').value } }); render(); };
@@ -271,10 +330,42 @@
     if (puo) {
       ['lo', 'lt', 'lw'].forEach((x) => { $(x).onchange = cambiaPrestito; });
       ['go', 'gf', 'gw'].forEach((x) => { $(x).onchange = cambiaRegalo; });
+      $('firmato').onchange = () => { A.modifica(id, { signed: $('firmato').checked }); render(); };
     }
-    if ($('modifica')) $('modifica').onclick = () => { inModifica = true; meta(); };
+    if ($('modifica')) $('modifica').onclick = () => { inModifica = true; meta(); const f = $('f_title'); if (f) f.focus(); };
     if ($('annulla')) $('annulla').onclick = () => { inModifica = false; meta(); };
     if ($('salva')) $('salva').onclick = salvaCampi;
+    if (puo && !inModifica) {
+      const p = pannelloPer(id);
+      p.monta($('online'));
+      $('cerca-online').onclick = () => p.avvia();
+      $('elimina').onclick = () => {
+        if (!confirm('Eliminare "' + o.title + '" dalla libreria?\nIl libro viene solo segnato come eliminato: i dati e la copertina restano in Dropbox.')) return;
+        A.modifica(id, { deleted: true });
+        $('scheda').close();
+        render();
+        messaggio('Libro eliminato.', 'ok');
+      };
+    }
+  }
+
+  // Pulsante e scelta della copertina, nella colonna della copertina (sotto 3D / Piatta).
+  function copertinaUI(o, puo) {
+    const b = $('cambia-copertina');
+    const nota = $('origine-copertina');
+    b.disabled = !puo;
+    nota.hidden = !o.cover_source;
+    nota.textContent = o.cover_source
+      ? 'Copertina: ' + o.cover_source + ((o.cover_history || []).length ? ' · le precedenti sono conservate in Dropbox' : '')
+      : '';
+    const id = o.id;
+    b.onclick = () => {
+      const s = sceltaPer(id);
+      s.monta($('scelta-copertina'));
+      $('scelta-copertina').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    };
+    if (puo && sceltaCop.has(id)) sceltaCop.get(id).monta($('scelta-copertina'));
+    else $('scelta-copertina').innerHTML = '';
   }
 
   function salvaCampi() {
@@ -297,6 +388,11 @@
       if (!(vuoto(prima) && vuoto(v)) && String(prima) !== String(v)) cambi[c.k] = v;
     }
     inModifica = false;
+    // Un campo riscritto a mano non viene piu' da una fonte online.
+    if (o.fonti && Object.keys(cambi).some((k) => o.fonti[k])) {
+      cambi.fonti = Object.assign({}, o.fonti);
+      Object.keys(cambi).forEach((k) => { delete cambi.fonti[k]; });
+    }
     if (Object.keys(cambi).length) A.modifica(o.id, cambi);
     meta();
     disegna();
@@ -378,6 +474,8 @@
     await C.dimentica();
     grandi.clear();
     info.clear();
+    pannelli.clear();
+    sceltaCop.clear();
     usaProva();
     messaggio('Scollegato. I tuoi dati restano in Dropbox.');
   };
@@ -387,6 +485,10 @@
     A.usaDatiProva(window.DATI_PROVA || []);
     render();
   }
+
+  // Funzioni condivise con gli altri moduli (pannello online, copertine, aggiunta).
+  window.App = { esc, norm, CAMPI, valore, autori, modificabile, render, apri, copertinaPronta };
+  $('aggiungi-btn').onclick = () => window.Aggiungi.apri();
 
   // ---------- avvio ----------
   if ('serviceWorker' in navigator) {

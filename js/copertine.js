@@ -82,6 +82,20 @@
     return indirizzi.get(o.id) || null;
   }
 
+  // Dopo un cambio di copertina: scarica la miniatura del nuovo file.
+  async function aggiornaUna(o, avvisa) {
+    const u = originali.get(o.id);
+    if (u) { URL.revokeObjectURL(u); originali.delete(o.id); }
+    if (!o.cover_file) return;
+    const [r] = await db.miniature([percorso(o)], DIMENSIONE);
+    if (!r) return;
+    if ('caches' in window) {
+      const cache = await caches.open(CACHE);
+      await cache.put(chiave(o), new Response(r.blob, { headers: { 'Content-Type': 'image/jpeg', 'x-rev': r.rev || '' } }));
+    }
+    mostra(o.id, r.blob, avvisa);
+  }
+
   async function dimentica() {
     generazione++;
     indirizzi.forEach((u) => URL.revokeObjectURL(u));
@@ -91,5 +105,5 @@
     if ('caches' in window) await caches.delete(CACHE);
   }
 
-  window.Copertine = { prepara, originale, dimentica, miniatura: (id) => indirizzi.get(id) || null };
+  window.Copertine = { prepara, originale, dimentica, aggiornaUna, miniatura: (id) => indirizzi.get(id) || null };
 })();

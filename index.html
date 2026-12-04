@@ -35,7 +35,9 @@
         <option value="">Tutti</option>
         <option value="l">Prestati</option>
         <option value="r">Regali</option>
+        <option value="s">Firmati</option>
       </select>
+      <button id="aggiungi-btn" type="button" hidden>+ Aggiungi un libro</button>
       <div class="seg" role="group" aria-label="Visualizzazione">
         <button id="vista-scaffale" type="button" aria-pressed="true">Scaffale</button>
         <button id="vista-lista" type="button" aria-pressed="false">Lista</button>
@@ -55,15 +57,27 @@
           <button id="v3d" type="button" aria-pressed="true">3D</button>
           <button id="vpiatta" type="button" aria-pressed="false">Piatta</button>
         </div>
+        <div class="row"><button id="cambia-copertina" type="button">Cambia copertina</button></div>
+        <p id="origine-copertina" class="nota" hidden></p>
+        <div id="scelta-copertina"></div>
       </div>
       <div class="meta" id="meta"></div>
     </div>
+  </dialog>
+
+  <dialog id="aggiungi" class="dialogo-stretto" aria-label="Aggiungi un libro">
+    <button class="x" id="ag-chiudi" type="button" aria-label="Chiudi">✕</button>
+    <div class="corpo" id="ag-corpo"></div>
   </dialog>
 
   <script src="js/dati-prova.js"></script>
   <script src="js/dropbox.js"></script>
   <script src="js/archivio.js"></script>
   <script src="js/copertine.js"></script>
+  <script src="js/fonti.js"></script>
+  <script src="js/pannello-online.js"></script>
+  <script src="js/scelta-copertine.js"></script>
   <script src="js/app.js"></script>
+  <script src="js/aggiungi.js"></script>
 </body>
 </html>

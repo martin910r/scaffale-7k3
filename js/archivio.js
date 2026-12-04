@@ -78,6 +78,18 @@
     timer = setTimeout(salva, 1200);
   }
 
+  // Aggiunge un oggetto nuovo e programma il salvataggio.
+  function aggiungi(nuovo) {
+    const ora = new Date().toISOString();
+    const o = Object.assign(clona(nuovo), { created_at: ora, modified_at: ora });
+    oggetti.push(o);
+    versioni.set(o.id, 1);
+    avvisa({ tipo: 'modificato', id: o.id });
+    clearTimeout(timer);
+    timer = setTimeout(salva, 300);
+    return o;
+  }
+
   // Unione a tre vie: parte dalla versione remota e riapplica solo i campi cambiati qui.
   function unisci(remoto, ids) {
     const perBase = new Map(base.map((o) => [o.id, o]));
@@ -151,7 +163,7 @@
   }
 
   window.Archivio = {
-    carica, modifica, salva, dimentica, trova,
+    carica, modifica, aggiungi, salva, dimentica, trova,
     oggetti: () => oggetti,
     inAttesa: () => versioni.size > 0,
     ascolta: (f) => { ascoltatori.push(f); },
