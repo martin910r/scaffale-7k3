@@ -6,7 +6,10 @@
 (function () {
   'use strict';
 
-  const AMAZON = 'https://www.amazon.fr';
+  // Amazon: il paese si sceglie accanto al pulsante e viene ricordato su questo dispositivo.
+  const AMAZON = { fr: 'https://www.amazon.fr', us: 'https://www.amazon.com', uk: 'https://www.amazon.co.uk', it: 'https://www.amazon.it' };
+  const CHIAVE_AMAZON = 'libreria.amazon';
+  const paeseAmazon = () => (AMAZON[localStorage.getItem(CHIAVE_AMAZON)] ? localStorage.getItem(CHIAVE_AMAZON) : 'fr');
   const LATO_MASSIMO = 2000; // le foto del telefono vengono ridotte a questo lato massimo
 
   // Converte (e se serve riduce) un'immagine in JPEG.
@@ -81,7 +84,10 @@
         '<div class="row">' +
         '<label class="bottone">Carica immagine<input type="file" accept="image/*" data-carica hidden></label>' +
         '<button type="button" data-cerca="google">Google Immagini ↗</button>' +
-        '<button type="button" data-cerca="amazon">Amazon ↗</button>' +
+        '<span class="amazon"><button type="button" data-cerca="amazon">Amazon ↗</button>' +
+        '<select data-paese aria-label="Paese di Amazon">' +
+        Object.keys(AMAZON).map((k) => `<option value="${k}"${k === paeseAmazon() ? ' selected' : ''}>${k.toUpperCase()}</option>`).join('') +
+        '</select></span>' +
         '</div>' +
         (opzioni.senzaConferma
           ? `<p class="nota">${selezionato >= 0 ? 'Userò la copertina selezionata.' : 'Nessuna copertina selezionata: clicca quella che vuoi usare.'}</p>`
@@ -97,10 +103,11 @@
           if (!ricerca && !d.codici.length) { messaggio = 'Scrivi prima titolo e autore.'; disegna(); return; }
           const url = b.dataset.cerca === 'google'
             ? 'https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(ricerca || d.codici[0])
-            : AMAZON + '/s?k=' + encodeURIComponent(d.codici[0] || ricerca) + '&i=stripbooks';
+            : AMAZON[paeseAmazon()] + '/s?k=' + encodeURIComponent(d.codici[0] || ricerca) + '&i=stripbooks';
           window.open(url, '_blank', 'noopener');
         };
       });
+      el.querySelector('[data-paese]').onchange = (e) => localStorage.setItem(CHIAVE_AMAZON, e.target.value);
       el.querySelectorAll('[data-i]').forEach((b) => { b.onclick = () => { selezionato = +b.dataset.i; messaggio = ''; disegna(); }; });
       el.querySelector('[data-carica]').onchange = async (e) => {
         const f = e.target.files[0];

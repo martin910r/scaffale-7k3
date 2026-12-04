@@ -168,3 +168,8 @@ dialog { overflow: auto; }
 }
 #scelta-copertina .online { margin-top: 8px; }
 #origine-copertina { margin-top: 6px; }
+
+/* Amazon: pulsante + scelta del paese, uniti */
+.amazon { display: inline-flex; }
+.amazon button { border-radius: 6px 0 0 6px; }
+.amazon select { border-radius: 0 6px 6px 0; border-left: 0; padding: 7px 6px; font-size: 14px; }

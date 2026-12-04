@@ -2,7 +2,7 @@
 // Quando cambi i file dell'app, aumenta VERSIONE cosi' i dispositivi scaricano la nuova copia.
 // I dati (library.json) e le copertine stanno in cache separate ('libreria-dati', 'libreria-copertine')
 // gestite dall'app: qui non vanno mai cancellate.
-const VERSIONE = 'libreria-v7';
+const VERSIONE = 'libreria-v8';
 
 const FILE_APP = [
   './',
