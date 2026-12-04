@@ -1,0 +1,51 @@
+// Service worker: tiene una copia dell'app per l'uso offline (sola consultazione).
+// Quando cambi i file dell'app, aumenta VERSIONE cosi' i dispositivi scaricano la nuova copia.
+const VERSIONE = 'libreria-v1';
+
+const FILE_APP = [
+  './',
+  './index.html',
+  './manifest.webmanifest',
+  './css/app.css',
+  './js/app.js',
+  './js/dati-prova.js',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
+  './icons/icon-maskable-512.png'
+];
+
+self.addEventListener('install', (evento) => {
+  evento.waitUntil(
+    caches.open(VERSIONE).then((cache) => cache.addAll(FILE_APP)).then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener('activate', (evento) => {
+  evento.waitUntil(
+    caches.keys()
+      .then((nomi) => Promise.all(nomi.filter((n) => n !== VERSIONE).map((n) => caches.delete(n))))
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('fetch', (evento) => {
+  const richiesta = evento.request;
+  if (richiesta.method !== 'GET') return;
+  const url = new URL(richiesta.url);
+  // Solo i file dell'app (stessa origine). Dropbox e le altre API non passano da qui.
+  if (url.origin !== self.location.origin) return;
+
+  // Rete prima, copia locale se offline: cosi' le modifiche all'app arrivano subito.
+  evento.respondWith(
+    fetch(richiesta)
+      .then((risposta) => {
+        if (risposta.ok) {
+          const copia = risposta.clone();
+          caches.open(VERSIONE).then((cache) => cache.put(richiesta, copia));
+        }
+        return risposta;
+      })
+      .catch(() => caches.match(richiesta, { ignoreSearch: true })
+        .then((r) => r || caches.match('./index.html')))
+  );
+});

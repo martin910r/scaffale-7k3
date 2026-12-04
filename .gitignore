@@ -1,0 +1,13 @@
+# Mai nel repository pubblico: dati personali e segreti
+library.json
+covers/
+reference/
+dati-privati/
+*.xml
+*.txt
+*.deliciouslibrary3
+*.zip
+.env
+.env.*
+.DS_Store
+node_modules/

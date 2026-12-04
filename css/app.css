@@ -1,0 +1,58 @@
+:root {
+  --sfondo: #1f1b16;
+  --pannello: #2b251e;
+  --testo: #f1e9dc;
+  --tenue: #b5a892;
+  --accento: #d9a25b;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background: var(--sfondo);
+  color: var(--testo);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.barra {
+  position: sticky; top: 0; z-index: 1;
+  display: flex; flex-wrap: wrap; gap: .6rem; align-items: center;
+  padding: calc(.7rem + env(safe-area-inset-top)) 1rem .7rem;
+  background: var(--pannello);
+  border-bottom: 1px solid #00000055;
+}
+.barra h1 { font-size: 1.15rem; margin: 0 .5rem 0 0; }
+#cerca {
+  flex: 1 1 14rem; min-width: 0;
+  padding: .55rem .75rem; border-radius: .5rem;
+  border: 1px solid #5a4f40; background: var(--sfondo); color: var(--testo); font-size: 1rem;
+}
+.viste { display: flex; }
+.viste button {
+  padding: .5rem .8rem; border: 1px solid #5a4f40; background: transparent; color: var(--tenue); font-size: .95rem;
+}
+.viste button:first-child { border-radius: .5rem 0 0 .5rem; }
+.viste button:last-child { border-radius: 0 .5rem .5rem 0; border-left: 0; }
+.viste button.attivo { background: var(--accento); color: #1f1b16; border-color: var(--accento); }
+.avviso, .stato-rete { margin: .6rem 1rem 0; font-size: .85rem; color: var(--tenue); }
+.stato-rete { color: var(--accento); }
+main { padding: 0 1rem 2rem; }
+.conteggio { color: var(--tenue); font-size: .85rem; }
+.scaffale {
+  display: grid; gap: 1.2rem 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+}
+.copertina {
+  aspect-ratio: 2 / 3; border-radius: 3px; padding: .6rem;
+  display: flex; flex-direction: column; justify-content: space-between;
+  box-shadow: 0 6px 14px #0008; font-size: .8rem; line-height: 1.2; overflow: hidden;
+}
+.copertina strong { font-size: .9rem; }
+.copertina span { opacity: .8; }
+.lista { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.lista th, .lista td { text-align: left; padding: .45rem .5rem; border-bottom: 1px solid #3a3229; }
+.lista th { color: var(--tenue); font-weight: 600; }
+@media (max-width: 600px) {
+  .lista th:nth-child(3), .lista td:nth-child(3),
+  .lista th:nth-child(5), .lista td:nth-child(5) { display: none; }
+}
