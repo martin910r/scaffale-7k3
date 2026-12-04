@@ -38,12 +38,14 @@
         <option value="s">Firmati</option>
       </select>
       <button id="aggiungi-btn" type="button" hidden>+ Aggiungi un libro</button>
+      <button id="backup-btn" type="button" hidden>Backup</button>
       <div class="seg" role="group" aria-label="Visualizzazione">
         <button id="vista-scaffale" type="button" aria-pressed="true">Scaffale</button>
         <button id="vista-lista" type="button" aria-pressed="false">Lista</button>
       </div>
     </div>
     <p id="messaggio" class="messaggio" role="status"></p>
+    <p id="coda" class="coda" hidden></p>
   </header>
 
   <main id="elenco"></main>
@@ -70,6 +72,11 @@
     <div class="corpo" id="ag-corpo"></div>
   </dialog>
 
+  <dialog id="backup" class="dialogo-stretto" aria-label="Backup">
+    <button class="x" id="bk-chiudi" type="button" aria-label="Chiudi">✕</button>
+    <div class="corpo" id="bk-corpo"></div>
+  </dialog>
+
   <script src="js/dati-prova.js"></script>
   <script src="js/dropbox.js"></script>
   <script src="js/archivio.js"></script>
@@ -79,5 +86,7 @@
   <script src="js/scelta-copertine.js"></script>
   <script src="js/app.js"></script>
   <script src="js/aggiungi.js"></script>
+  <script src="js/zip.js"></script>
+  <script src="js/backup.js"></script>
 </body>
 </html>

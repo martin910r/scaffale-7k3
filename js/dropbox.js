@@ -233,6 +233,15 @@
     });
   }
 
+  // Scarica un'intera cartella come file ZIP (un'unica richiesta; limite Dropbox: 10.000 file).
+  async function scaricaCartellaZip(percorso) {
+    const r = await chiama(CONTENUTI + 'files/download_zip', {
+      method: 'POST',
+      headers: { 'Dropbox-API-Arg': argIntestazione({ path: percorso }) }
+    });
+    return r.blob();
+  }
+
   function eConflitto(errore) {
     return !!(errore && errore.riepilogo && errore.riepilogo.includes('/conflict'));
   }
@@ -256,6 +265,6 @@
   window.Dropbox = {
     collegato, avviaLogin, completaLogin, scollega,
     scarica, carica, leggiJSON, scriviJSON, eConflitto, ErroreDropbox,
-    metadati, elencaCartella, miniature
+    metadati, elencaCartella, miniature, scaricaCartellaZip
   };
 })();
