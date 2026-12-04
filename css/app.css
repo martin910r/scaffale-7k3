@@ -34,6 +34,22 @@ body {
 .viste button:first-child { border-radius: .5rem 0 0 .5rem; }
 .viste button:last-child { border-radius: 0 .5rem .5rem 0; border-left: 0; }
 .viste button.attivo { background: var(--accento); color: #1f1b16; border-color: var(--accento); }
+.dropbox {
+  display: flex; flex-wrap: wrap; gap: .5rem; align-items: center;
+  margin: .8rem 1rem 0; padding: .7rem .8rem; border-radius: .6rem;
+  background: var(--pannello); font-size: .9rem;
+}
+.dropbox span { margin-right: auto; }
+.dropbox button {
+  padding: .45rem .8rem; border-radius: .5rem; border: 1px solid #5a4f40;
+  background: transparent; color: var(--testo); font-size: .9rem; cursor: pointer;
+}
+.dropbox button#db-collega { background: var(--accento); color: #1f1b16; border-color: var(--accento); font-weight: 600; }
+.dropbox button:disabled { opacity: .5; cursor: default; }
+.db-messaggio { flex-basis: 100%; margin: 0; color: var(--tenue); }
+.db-messaggio:empty { display: none; }
+.db-messaggio.errore { color: #f08a6c; }
+.db-messaggio.ok { color: #9fd28a; }
 .avviso, .stato-rete { margin: .6rem 1rem 0; font-size: .85rem; color: var(--tenue); }
 .stato-rete { color: var(--accento); }
 main { padding: 0 1rem 2rem; }

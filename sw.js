@@ -1,6 +1,6 @@
 // Service worker: tiene una copia dell'app per l'uso offline (sola consultazione).
 // Quando cambi i file dell'app, aumenta VERSIONE cosi' i dispositivi scaricano la nuova copia.
-const VERSIONE = 'libreria-v1';
+const VERSIONE = 'libreria-v2';
 
 const FILE_APP = [
   './',
@@ -8,6 +8,7 @@ const FILE_APP = [
   './manifest.webmanifest',
   './css/app.css',
   './js/app.js',
+  './js/dropbox.js',
   './js/dati-prova.js',
   './icons/icon-192.png',
   './icons/icon-512.png',

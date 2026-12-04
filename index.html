@@ -22,7 +22,14 @@
     </div>
   </header>
 
-  <p id="avviso" class="avviso">Dati di prova: il collegamento a Dropbox arriverà nel prossimo passo.</p>
+  <section id="dropbox" class="dropbox">
+    <span id="db-stato">Dropbox non collegato.</span>
+    <button id="db-collega" type="button">Collega Dropbox</button>
+    <button id="db-prova" type="button" hidden>Prova collegamento</button>
+    <button id="db-scollega" type="button" hidden>Scollega</button>
+    <p id="db-messaggio" class="db-messaggio" role="status"></p>
+  </section>
+  <p id="avviso" class="avviso">Sotto vedi ancora i libri di prova (inventati): i tuoi dati arriveranno con l'importazione.</p>
   <p id="stato-rete" class="stato-rete" hidden>Sei offline: sola consultazione.</p>
 
   <main>
@@ -35,6 +42,7 @@
   </main>
 
   <script src="js/dati-prova.js"></script>
+  <script src="js/dropbox.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

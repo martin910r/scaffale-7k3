@@ -82,4 +82,86 @@
   }
 
   disegna();
+
+  // ---- Dropbox ----
+  const db = window.Dropbox;
+  const elDbStato = document.getElementById('db-stato');
+  const elDbMsg = document.getElementById('db-messaggio');
+  const btnCollega = document.getElementById('db-collega');
+  const btnProva = document.getElementById('db-prova');
+  const btnScollega = document.getElementById('db-scollega');
+  const FILE_PROVA = '/prova-collegamento.json';
+
+  function messaggio(testo, tipo) {
+    elDbMsg.textContent = testo || '';
+    elDbMsg.className = 'db-messaggio' + (tipo ? ' ' + tipo : '');
+  }
+
+  function aggiornaDropbox() {
+    const si = db.collegato();
+    elDbStato.textContent = si ? 'Collegato a Dropbox.' : 'Dropbox non collegato.';
+    btnCollega.hidden = si;
+    btnProva.hidden = !si;
+    btnScollega.hidden = !si;
+  }
+
+  // Cerca library.json nella cartella dell'app (per ora mostra solo quanti oggetti contiene).
+  async function controllaLibreria() {
+    const lib = await db.leggiJSON('/library.json');
+    if (!lib) return 'Nella cartella Dropbox dell\'app non c\'è ancora library.json (lo importeremo nel prossimo passo).';
+    const elenco = Array.isArray(lib.dati) ? lib.dati : (lib.dati.items || lib.dati.oggetti || []);
+    return 'Trovato library.json con ' + elenco.length + ' oggetti.';
+  }
+
+  async function esegui(azione) {
+    [btnCollega, btnProva, btnScollega].forEach((b) => { b.disabled = true; });
+    try { await azione(); } catch (e) {
+      console.error(e);
+      messaggio(e.message || String(e), 'errore');
+    } finally {
+      [btnCollega, btnProva, btnScollega].forEach((b) => { b.disabled = false; });
+      aggiornaDropbox();
+    }
+  }
+
+  btnCollega.addEventListener('click', () => {
+    if (!navigator.onLine) { messaggio('Serve la connessione a internet per collegarsi.', 'errore'); return; }
+    esegui(() => db.avviaLogin());
+  });
+
+  // Scrive un piccolo file di prova, lo rilegge e controlla che coincida; poi verifica il controllo dei conflitti.
+  btnProva.addEventListener('click', () => esegui(async () => {
+    messaggio('Prova in corso…');
+    const esistente = await db.leggiJSON(FILE_PROVA);
+    const contenuto = { prova: 'collegamento', scritto: new Date().toISOString(), àccénti: 'è ok' };
+    const scritto = await db.scriviJSON(FILE_PROVA, contenuto, esistente ? esistente.rev : null);
+    const riletto = await db.leggiJSON(FILE_PROVA);
+    if (!riletto || riletto.dati.scritto !== contenuto.scritto || riletto.dati.àccénti !== 'è ok') {
+      throw new Error('Il file riletto non coincide con quello scritto.');
+    }
+    // Scrivere con un rev vecchio deve essere rifiutato (protezione da sovrascritture tra Mac e telefono).
+    let conflittoRilevato = false;
+    if (esistente) {
+      try { await db.scriviJSON(FILE_PROVA, { prova: 'non deve essere scritto' }, esistente.rev); } catch (e) {
+        if (!db.eConflitto(e)) throw e;
+        conflittoRilevato = true;
+      }
+    }
+    const info = await controllaLibreria();
+    messaggio('Funziona: scrittura e rilettura riuscite (rev ' + scritto.rev + ')' +
+      (esistente ? (conflittoRilevato ? ', conflitti rilevati correttamente' : ', ATTENZIONE: conflitto NON rilevato') : '') +
+      '. ' + info, conflittoRilevato || !esistente ? 'ok' : 'errore');
+  }));
+
+  btnScollega.addEventListener('click', () => esegui(async () => {
+    await db.scollega();
+    messaggio('Scollegato. I file in Dropbox restano dove sono.');
+  }));
+
+  aggiornaDropbox();
+  esegui(async () => {
+    if (await db.completaLogin()) {
+      messaggio('Collegato! Ora premi "Prova collegamento".', 'ok');
+    }
+  });
 })();
