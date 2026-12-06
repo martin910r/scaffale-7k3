@@ -242,9 +242,12 @@
       `<div class="${lato}" style="width:${W}px;height:${D}px;top:${(H - D) / 2}px;transform:rotateX(-90deg) translateZ(${H / 2}px)"></div></div>`;
   }
 
+  // Numeri mostrati con la virgola (23,7), senza arrotondare: si salvano come numero (23.7).
+  const numeroIt = (v) => String(v).replace('.', ',');
+
   function testoCampo(o, c) {
     const v = c.k === 'creators' ? autori(o) : valore(o, c.k);
-    return v == null || v === '' ? '—' : String(v);
+    return v == null || v === '' ? '—' : (c.num ? numeroIt(v) : String(v));
   }
 
   // ---------- ricerca online e copertine (un pannello per libro, conservato tra un ridisegno e l'altro) ----------
@@ -334,7 +337,7 @@
       if (!inModifica) return `<label>${esc(c.l)}</label><div class="v">${esc(testoCampo(o, c))}` +
         (fonte ? ` <span class="fonte">da ${esc(fonte)}</span>` : '') + '</div>';
       const v = valore(o, c.k);
-      const testo = v == null ? '' : String(v);
+      const testo = v == null ? '' : (c.num ? numeroIt(v) : String(v));
       return `<label for="f_${c.k}">${esc(c.l)}</label>` + (c.area
         ? `<textarea id="f_${c.k}" data-k="${c.k}" rows="${c.lungo ? 12 : (c.k === 'notes' ? 4 : 2)}"${c.aiuto ? ` placeholder="${esc(c.aiuto)}"` : ''}>${esc(testo)}</textarea>`
         : `<input id="f_${c.k}" data-k="${c.k}" value="${esc(testo)}"${c.num ? ' inputmode="decimal"' : ''}>`);
@@ -440,7 +443,7 @@
       if (c.num) {
         if (v === '') v = null;
         else {
-          const n = Number(v.replace(',', '.'));
+          const n = Number(v.replace(/\s/g, '').replace(',', '.'));
           if (!Number.isFinite(n)) { messaggio(c.l + ': serve un numero.', 'errore'); el.focus(); return; }
           v = n;
         }

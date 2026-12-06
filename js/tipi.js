@@ -50,7 +50,9 @@
         { k: 'ean', l: 'EAN' },
         { k: 'genre', l: 'Genere' },
         { k: 'height_cm', l: 'Altezza (cm)', num: true },
+        { k: 'width_cm', l: 'Larghezza (cm)', num: true },
         { k: 'depth_cm', l: 'Spessore (cm)', num: true },
+        { k: 'weight_g', l: 'Peso (g)', num: true },
         { k: 'notes', l: 'Note', area: true }
       ]
     },
