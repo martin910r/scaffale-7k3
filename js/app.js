@@ -60,7 +60,6 @@
     $('db-scollega').hidden = !si;
     $('aggiungi-btn').hidden = !(modalita === 'dropbox' && si);
     $('backup-btn').hidden = !(modalita === 'dropbox' && si);
-    $('margini-btn').hidden = !(modalita === 'dropbox' && si);
     aggiornaCoda();
     $('db-stato').textContent = si ? (navigator.onLine ? 'Dropbox collegato' : 'Offline: sola consultazione') : '';
     $('avviso').textContent = modalita === 'prova'
@@ -82,7 +81,7 @@
   // ---------- elenco ----------
   const CHIAVE_VISTA = 'libreria.vista';
   vista = ['d', 'c', 'l'].includes(localStorage.getItem(CHIAVE_VISTA)) ? localStorage.getItem(CHIAVE_VISTA) : 'd';
-  let filtro = '';        // '' tutti, 'r' regali, 'l' in prestito, 'c' da controllare, 's' firmati
+  let filtro = '';        // '' tutti, 's' firmati, 'r' regali, 'l' in prestito
   let sel = null;         // oggetto selezionato sullo scaffale (scheda sotto lo scaffale)
   let siTre = false;      // scheda sotto lo scaffale: Piatta (false) o 3D (true)
   let prestaAperto = false;
@@ -93,21 +92,11 @@
   // Misure reali (cm) o null se mancanti. Mai stimate e mai salvate.
   const misura = (o, k) => { const n = Number(valore(o, k)); return Number.isFinite(n) && n > 0 ? n : null; };
   const conMisure = (o) => { const f = T.di(T.chiaveDi(o)).forma; return f === 'libro'; };
-  const misuraMancante = (o) => conMisure(o) && (misura(o, 'height_cm') === null || misura(o, 'depth_cm') === null);
-  // "Da controllare": calcolato al momento (misure mancanti o copertina mancante), non e' un campo dei dati.
-  function daControllare(o) {
-    const r = [];
-    if (misuraMancante(o)) r.push('misura mancante');
-    if (!o.cover_file) r.push('senza copertina');
-    return r;
-  }
-
   const FILTRI = [
     { k: '', l: 'Tutti', f: () => true },
+    { k: 's', l: 'Firmati', f: firmato },
     { k: 'r', l: 'Regali', f: regalo },
-    { k: 'l', l: 'In prestito', f: prestato },
-    { k: 'c', l: 'Da controllare', f: (o) => daControllare(o).length > 0, cl: 'controllo' },
-    { k: 's', l: 'Firmati', f: firmato, seCe: true }
+    { k: 'l', l: 'In prestito', f: prestato }
   ];
 
   // Sezioni (Libri, Musica...) come titolo grande: la sezione attiva in nero, le altre in grigio.
@@ -142,7 +131,6 @@
     if (!FILTRI.some((x) => x.k === filtro)) filtro = '';
     $('filtri').innerHTML = FILTRI.map((x) => {
       const n = base.filter(x.f).length;
-      if (x.seCe && !n && filtro !== x.k) return '';
       return `<button type="button" data-filtro="${x.k}" class="${x.cl || ''}" aria-pressed="${x.k === filtro}">${esc(x.l)}<sup>${n}</sup></button>`;
     }).join('');
     $('filtri').querySelectorAll('[data-filtro]').forEach((b) => {
@@ -450,12 +438,10 @@
     const editore = [o.publisher, anno].filter(Boolean).join(' · ');
     const g = o.gift || {};
     const l = o.loan || {};
-    const controlli = daControllare(o);
     const badge = [
       regalo(o) ? `<span class="badge">Regalo${g.from ? ' di ' + esc(g.from) : ''}${g.when ? ' · ' + esc(dataIt(g.when)) : ''}</span>` : '',
       prestato(o) ? `<span class="badge">In prestito${l.to ? ' a ' + esc(l.to) : ''}${l.since ? ' dal ' + esc(dataIt(l.since)) : ''}</span>` : '',
-      firmato(o) ? '<span class="badge">Firmato</span>' : '',
-      controlli.length ? `<span class="badge controllo">Da controllare: ${esc(controlli.join(', '))}</span>` : ''
+      firmato(o) ? '<span class="badge">Firmato</span>' : ''
     ].join('');
     const perche = modalita !== 'dropbox' ? 'Questi sono libri di prova: collega Dropbox per modificare i tuoi.'
       : (!navigator.onLine ? 'Sei offline: sola consultazione.' : '');
@@ -971,7 +957,6 @@
   window.App = { esc, norm, dataIt, dataOraIt, oggiParigi, campiDi, valore, autori, modificabile, render, apri, copertinaPronta, messaggio, salvaCopertina, tipo: () => tipo };
   $('aggiungi-btn').onclick = () => window.Aggiungi.apri();
   $('backup-btn').onclick = () => window.Backup.apri();
-  $('margini-btn').onclick = () => window.Ritaglio.apri();
 
   // ---------- avvio ----------
   if ('serviceWorker' in navigator) {

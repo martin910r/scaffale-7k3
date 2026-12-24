@@ -6,7 +6,7 @@
 
 :root {
   --bg: #f5f3ef; --fg: #161616; --mute: #6b6861; --mute2: #8a8780; --line: #d4d0c6; --card: #e6e3dc;
-  --bianco: #ffffff; --controllo: #fbe9c8;
+  --bianco: #ffffff;
   --ok: #2f7a3b; --err: #b3412a;
   --sans: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
   --serif: var(--sans);
@@ -78,7 +78,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .chips button { border-radius: 999px; padding: 6px 13px; font-size: 14px; background: var(--card); color: var(--fg); }
 .chips button sup { font-size: 10px; color: var(--mute); margin-left: 2px; }
-.chips button.controllo { background: var(--controllo); }
 .chips button[aria-pressed="true"] { background: var(--fg); color: var(--bianco); }
 .chips button[aria-pressed="true"] sup { color: #cfccc4; }
 #ordina { border: none; background: transparent; color: var(--mute); font-size: 14px; padding: 6px 4px; }
@@ -156,7 +155,6 @@ main { max-width: 1200px; margin: auto; padding: 14px 20px 60px; }
 .si-misure { font-variant-numeric: tabular-nums; }
 .si-badge { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 0; }
 .badge { font-size: 12px; font-weight: 600; border-radius: 999px; padding: 3px 10px; background: var(--card); }
-.badge.controllo { background: var(--controllo); font-weight: 500; }
 .si-azioni { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
 .si-azioni button { border-radius: 999px; padding: 8px 15px; font-size: 14px; }
 .si-azioni button[aria-pressed="true"] { background: var(--fg); color: var(--bianco); }
