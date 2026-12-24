@@ -118,8 +118,6 @@ main { max-width: 1200px; margin: auto; padding: 14px 20px 60px; }
 .f3 { position: absolute; top: 0; left: 0; backface-visibility: hidden; display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .f3.fronte { background: var(--card) center / 100% 100% no-repeat; box-shadow: 0 8px 18px rgba(0, 0, 0, .22); }
 .f3.fronte .ph { padding: 8px; }
-/* misura mancante: dimensione neutra solo per la visualizzazione, segnata con un punto */
-.punto { position: absolute; top: 4px; left: 50%; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: #c98a1b; box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .85); }
 
 /* Vista copertine: una riga orizzontale scorrevole, alla stessa altezza dei dorsi */
 /* Vista copertine: copertine che vanno a capo e scorrono in verticale; misura regolabile (--pxcm = pixel per cm) */

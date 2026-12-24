@@ -162,16 +162,15 @@
   // Custodie standard per dischi e film (non hanno misure nei campi); libri: misure reali o dimensione neutra.
   function forma(o) {
     const f = T.di(T.chiaveDi(o)).forma;
-    if (f === 'cd') return { h: 12.5, d: 1.0, w: 14.2, manca: false };
-    if (f === 'dvd') return { h: 19, d: 1.4, w: 13.5, manca: false };
+    if (f === 'cd') return { h: 12.5, d: 1.0, w: 14.2 };
+    if (f === 'dvd') return { h: 19, d: 1.4, w: 13.5 };
     const h = misura(o, 'height_cm');
     const d = misura(o, 'depth_cm');
     const w = misura(o, 'width_cm');
     return {
       h: h === null ? 22 : Math.min(Math.max(h, 8), 50),
       d: d === null ? 2 : Math.min(Math.max(d, 0.3), 12),
-      w,
-      manca: h === null || d === null
+      w
     };
   }
   const LARGHEZZA_MIN = 16;
@@ -181,16 +180,15 @@
     return { a, css: `background:${a.sfondo};color:${a.testo}` };
   }
 
-  const PUNTO = '<i class="punto" aria-hidden="true"></i>';
   const largoDorso = (f, s) => Math.max(LARGHEZZA_MIN, Math.round(f.d * s));
   const fontDorso = (w) => Math.max(9, Math.min(12, Math.floor(w * 0.5)));
-  const internoDorso = (o, f, w) => `<span style="font-size:${fontDorso(w)}px">${esc(o.title)}</span>${f.manca ? PUNTO : ''}`;
+  const internoDorso = (o, f, w) => `<span style="font-size:${fontDorso(w)}px">${esc(o.title)}</span>`;
 
   function htmlDorso(o, f, s) {
     const w = largoDorso(f, s);
     const h = Math.round(f.h * s);
     const st = stileDorso(o);
-    const etichetta = o.title + (f.manca ? ' (misura mancante)' : '');
+    const etichetta = o.title;
     const aperto = o.id === sel ? libro3(o, f, s) : null;
     return `<button type="button" class="dorso-b${st.a.bordo ? ' bordo' : ''}${aperto ? ' sel tre aperto' : ''}" data-id="${esc(o.id)}" ` +
       `style="width:${aperto ? aperto.W : w}px;height:${h}px;${st.css}" title="${esc(etichetta)}" aria-label="${esc(etichetta)}">` +
@@ -278,10 +276,10 @@
 
   function htmlCopertina(o, f) {
     const m = C.miniatura(o.id);
-    const etichetta = o.title + (f.manca ? ' (misura mancante)' : '');
+    const etichetta = o.title;
     return `<button type="button" class="cop-b${o.id === sel ? ' sel' : ''}" data-id="${esc(o.id)}" style="--h:${f.h};--w:${f.w || f.h * 0.7}" title="${esc(etichetta)}" aria-label="${esc(etichetta)}">` +
       (m ? `<img loading="lazy" src="${m}" alt="">` : `<span class="ph">${esc(o.title)}</span>`) +
-      (f.manca ? '<i class="punto" aria-hidden="true"></i>' : '') + '</button>';
+      '</button>';
   }
 
   function disegnaCopertine(g, L) {
@@ -362,7 +360,7 @@
     });
     const o = A.trova(id);
     const cop = document.querySelector('.cop-b[data-id="' + CSS.escape(id) + '"]');
-    if (cop) cop.innerHTML = `<img loading="lazy" src="${url}" alt="">` + (o && forma(o).manca ? '<i class="punto" aria-hidden="true"></i>' : '');
+    if (cop) cop.innerHTML = `<img loading="lazy" src="${url}" alt="">`;
     if (o && document.querySelector('.dorso-b[data-id="' + CSS.escape(id) + '"]')) {
       window.Colori.calcola(o, url).then((c) => { if (c) applicaColore(o); });
     }
