@@ -50,11 +50,18 @@
     </div>
     <div class="filtri">
       <div class="chips" id="filtri" role="group" aria-label="Filtri"></div>
-      <select id="ordina" aria-label="Ordina">
-        <option value="a">Per autore</option>
-        <option value="t">Per titolo</option>
-        <option value="y">Per anno</option>
-      </select>
+      <div class="filtri-dx">
+        <label class="misura-cop" id="misura-cop" hidden title="Dimensione delle copertine">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="7" width="8" height="11" rx="1"/></svg>
+          <input type="range" id="misura-cop-r" min="3" max="14" step="0.25" aria-label="Dimensione delle copertine">
+          <svg viewBox="0 0 24 24" aria-hidden="true" class="grande"><rect x="5" y="3" width="14" height="19" rx="1.5"/></svg>
+        </label>
+        <select id="ordina" aria-label="Ordina">
+          <option value="a">Per autore</option>
+          <option value="t">Per titolo</option>
+          <option value="y">Per anno</option>
+        </select>
+      </div>
     </div>
     <p class="sotto"><span id="conteggio"></span> <span id="avviso"></span></p>
     <p id="messaggio" class="messaggio" role="status"></p>

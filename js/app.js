@@ -272,19 +272,29 @@
     if (el) requestAnimationFrame(() => scorriFila(el));
   }
 
-  function htmlCopertina(o, f, s) {
-    const h = Math.round(f.h * s);
+  // Vista copertine: altezze proporzionali alle misure, ingrandite o ridotte dal cursore (salvato su questo dispositivo).
+  const CHIAVE_MISURA = 'libreria.misura-copertine';
+  const misuraCop = () => { const v = Number(localStorage.getItem(CHIAVE_MISURA)); return v >= 3 && v <= 14 ? v : pxCm(); };
+
+  function htmlCopertina(o, f) {
     const m = C.miniatura(o.id);
-    const wph = Math.round((f.w || f.h * 0.7) * s);
     const etichetta = o.title + (f.manca ? ' (misura mancante)' : '');
-    return `<button type="button" class="cop-b${o.id === sel ? ' sel' : ''}" data-id="${esc(o.id)}" style="height:${h}px" title="${esc(etichetta)}" aria-label="${esc(etichetta)}">` +
-      (m ? `<img loading="lazy" src="${m}" alt="">` : `<span class="ph" style="width:${wph}px">${esc(o.title)}</span>`) +
+    return `<button type="button" class="cop-b${o.id === sel ? ' sel' : ''}" data-id="${esc(o.id)}" style="--h:${f.h};--w:${f.w || f.h * 0.7}" title="${esc(etichetta)}" aria-label="${esc(etichetta)}">` +
+      (m ? `<img loading="lazy" src="${m}" alt="">` : `<span class="ph">${esc(o.title)}</span>`) +
       (f.manca ? '<i class="punto" aria-hidden="true"></i>' : '') + '</button>';
   }
 
   function disegnaCopertine(g, L) {
-    const s = pxCm();
-    g.innerHTML = `<div class="fila-cop" id="fila-cop">${L.map((o) => htmlCopertina(o, forma(o), s)).join('')}</div>`;
+    g.innerHTML = `<div class="fila-cop" id="fila-cop" style="--pxcm:${misuraCop()}">${L.map((o) => htmlCopertina(o, forma(o))).join('')}</div>`;
+  }
+
+  // Ultima copertina della riga in cui si trova el (la scheda va subito dopo, a tutta larghezza).
+  function fineRiga(el) {
+    const fondo = (x) => Math.round(x.offsetTop + x.offsetHeight);
+    const b = fondo(el);
+    let x = el;
+    while (x.nextElementSibling && x.nextElementSibling.classList.contains('cop-b') && Math.abs(fondo(x.nextElementSibling) - b) <= 2) x = x.nextElementSibling;
+    return x;
   }
 
   function render() {
@@ -314,6 +324,8 @@
       coloraMancanti(L);
     }
     segElenco();
+    $('misura-cop').hidden = vista !== 'c';
+    $('misura-cop-r').value = misuraCop();
     mostraSelezione(false);
     aggiornaTestata();
   }
@@ -390,7 +402,7 @@
     $('chip-sel-t').textContent = o.title || '—';
     const el = document.querySelector((vista === 'c' ? '.cop-b' : '.dorso-b') + '[data-id="' + CSS.escape(sel) + '"]');
     if (!el) return;
-    const dopo = vista === 'c' ? $('fila-cop') : $('fila-dorsi');
+    const dopo = vista === 'c' ? fineRiga(el) : $('fila-dorsi');
     const card = document.createElement('section');
     card.id = 'scheda-in';
     card.className = 'scheda-in';
@@ -398,14 +410,7 @@
     dopo.after(card);
     disegnaScheda(o);
     if (scorri) {
-      if (vista === 'c') {
-        // Scorrimento orizzontale calcolato a mano: due scrollIntoView "smooth" insieme si interrompono a vicenda.
-        const fila = $('fila-cop');
-        const a = el.offsetLeft - fila.offsetLeft;
-        if (a < fila.scrollLeft || a + el.offsetWidth > fila.scrollLeft + fila.clientWidth) {
-          fila.scrollTo({ left: Math.max(0, a - (fila.clientWidth - el.offsetWidth) / 2), behavior: 'smooth' });
-        }
-      }
+      if (vista === 'c') el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
     // Copertina a piena risoluzione (come nella scheda completa).
@@ -853,6 +858,17 @@
     render();
     if (sel) mostraSelezione(true);
   }
+  // Cursore della misura: cambia una sola variabile CSS (in tempo reale) e rimette la scheda dopo la riga giusta.
+  $('misura-cop-r').addEventListener('input', () => {
+    const v = $('misura-cop-r').value;
+    localStorage.setItem(CHIAVE_MISURA, v);
+    const fila = $('fila-cop');
+    if (!fila) return;
+    fila.style.setProperty('--pxcm', v);
+    const card = $('scheda-in');
+    const el = sel && fila.querySelector('.cop-b[data-id="' + CSS.escape(sel) + '"]');
+    if (card && el) { card.remove(); fineRiga(el).after(card); }
+  });
   $('vista-dorsi').onclick = () => cambiaVista('d');
   $('vista-copertine').onclick = () => cambiaVista('c');
   $('vista-lista').onclick = () => cambiaVista('l');

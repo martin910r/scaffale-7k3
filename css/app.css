@@ -122,12 +122,19 @@ main { max-width: 1200px; margin: auto; padding: 14px 20px 60px; }
 .punto { position: absolute; top: 4px; left: 50%; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: #c98a1b; box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .85); }
 
 /* Vista copertine: una riga orizzontale scorrevole, alla stessa altezza dei dorsi */
-.fila-cop { display: flex; align-items: flex-end; gap: 12px; overflow-x: auto; padding: 16px 2px 0; border-bottom: 3px solid var(--line); scroll-snap-type: x proximity; overscroll-behavior-x: contain; }
-.cop-b { all: unset; cursor: pointer; flex: none; position: relative; display: block; scroll-snap-align: start; transition: transform .18s ease; }
+/* Vista copertine: copertine che vanno a capo e scorrono in verticale; misura regolabile (--pxcm = pixel per cm) */
+.fila-cop { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 22px 14px; padding: 16px 2px 0; --pxcm: 6.5; }
+.cop-b { all: unset; cursor: pointer; flex: none; position: relative; display: block; height: calc(var(--h) * var(--pxcm) * 1px); transition: transform .18s ease; }
 .cop-b img { display: block; height: 100%; width: auto; box-shadow: 0 3px 8px rgba(0, 0, 0, .16); }
-.cop-b .ph { display: block; height: 100%; }
+.cop-b .ph { display: block; height: 100%; width: calc(var(--w) * var(--pxcm) * 1px); font-size: 11px; }
 .cop-b.sel { transform: translateY(-8px); }
 .cop-b.sel img, .cop-b.sel .ph { box-shadow: 0 12px 20px rgba(0, 0, 0, .25); }
+.fila-cop > .scheda-in { flex: 0 0 100%; margin: 0; }
+.filtri-dx { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+.misura-cop { display: flex; align-items: center; gap: 6px; color: var(--mute); }
+.misura-cop svg { width: 14px; height: 14px; fill: currentColor; flex: none; }
+.misura-cop svg.grande { width: 20px; height: 20px; }
+.misura-cop input { width: 120px; padding: 0; border: none; background: transparent; accent-color: var(--fg); }
 .vuoto { color: var(--mute); padding: 40px 0; }
 .ph {
   width: 100%; height: 100%; background: var(--card); padding: 8px;
