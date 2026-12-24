@@ -40,6 +40,12 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="2.2" rx="1"/><rect x="3" y="11" width="18" height="2.2" rx="1"/><rect x="3" y="17" width="18" height="2.2" rx="1"/></svg>
           </button>
         </div>
+        <button id="sorpresa-btn" type="button" class="icona" aria-label="Sorprendimi" title="Sorprendimi">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="4" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="8.5" cy="8.5" r="1.6"/><circle cx="15.5" cy="8.5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="8.5" cy="15.5" r="1.6"/><circle cx="15.5" cy="15.5" r="1.6"/></svg>
+        </button>
+        <button id="slide-btn" type="button" class="icona" aria-label="Slideshow" title="Slideshow">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>
+        </button>
         <button id="cerca-btn" type="button" class="icona" aria-label="Cerca" aria-expanded="false" title="Cerca">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M15.5 15.5 21 21" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
         </button>
@@ -88,6 +94,26 @@
     </div>
   </dialog>
 
+  <dialog id="slide" class="slide" aria-label="Slideshow">
+    <div class="sl-fondo" id="sl-fondo"></div>
+    <div class="sl-fondo" id="sl-fondo2"></div>
+    <button class="x" id="sl-chiudi" type="button" aria-label="Chiudi">✕</button>
+    <div class="sl-scena" id="sl-scena"></div>
+    <div class="sl-testo" id="sl-testo">
+      <h2 id="sl-titolo"></h2>
+      <p id="sl-autore"></p>
+      <p id="sl-editore" class="sl-ed"></p>
+    </div>
+    <div class="sl-comandi">
+      <button type="button" id="sl-prec" aria-label="Precedente">←</button>
+      <button type="button" id="sl-pausa" aria-label="Pausa">❚❚</button>
+      <button type="button" id="sl-succ" aria-label="Successivo">→</button>
+      <span id="sl-conta" class="sl-conta"></span>
+      <button type="button" id="sl-vai" class="sl-vai">Vai al libro</button>
+    </div>
+    <div class="sl-binario"><div class="sl-barra" id="sl-barra"></div></div>
+  </dialog>
+
   <dialog id="aggiungi" class="dialogo-stretto" aria-label="Aggiungi">
     <button class="x" id="ag-chiudi" type="button" aria-label="Chiudi">✕</button>
     <div class="corpo" id="ag-corpo"></div>
@@ -119,5 +145,6 @@
   <script src="js/zip.js"></script>
   <script src="js/backup.js"></script>
   <script src="js/ritaglio.js"></script>
+  <script src="js/slideshow.js"></script>
 </body>
 </html>

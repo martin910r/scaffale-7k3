@@ -509,6 +509,49 @@
     }
   }
 
+  // "Sorprendimi": i libri vicini si accendono uno dopo l'altro, sempre piu' lenti, poi si apre quello scelto a caso.
+  let sorpresa = 0;
+  async function sorprendimi() {
+    const L = ultimo;
+    if (!L.length) return;
+    const scelto = L[Math.floor(Math.random() * L.length)];
+    if (vista === 'l') { apri(scelto.id); return; }
+    const g = ++sorpresa;
+    if (sel) seleziona(sel);
+    const tipoEl = vista === 'c' ? '.cop-b' : '.dorso-b';
+    const elDi = (id) => document.querySelector(tipoEl + '[data-id="' + CSS.escape(id) + '"]');
+    const meta = elDi(scelto.id);
+    if (!meta) return;
+    if (vista === 'c') meta.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    else { meta.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); scorriFila(meta); }
+    const lento = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (lento) {
+      const i = L.indexOf(scelto);
+      const vicini = L.slice(Math.max(0, i - 10), i + 11).map((o) => elDi(o.id)).filter(Boolean);
+      let ritardo = 35;
+      let prima = null;
+      await new Promise((r) => setTimeout(r, 150));
+      for (let k = 0; k < 10 && vicini.length > 1; k++) {
+        if (g !== sorpresa) return;
+        let el;
+        do { el = vicini[Math.floor(Math.random() * vicini.length)]; } while (el === prima || el === meta);
+        prima = el;
+        el.classList.add('lampo');
+        await new Promise((r) => setTimeout(r, ritardo));
+        el.classList.remove('lampo');
+        ritardo *= 1.18;
+      }
+    }
+    if (g !== sorpresa) return;
+    if (sel !== scelto.id) seleziona(scelto.id);
+  }
+
+  // Dallo slideshow: mostra quel libro sullo scaffale (o la scheda completa nella vista lista).
+  function mostraSulloScaffale(id) {
+    if (vista === 'l') { apri(id); return; }
+    if (sel !== id) seleziona(id);
+  }
+
   function vaiA(passo) {
     const i = ultimo.findIndex((x) => x.id === sel);
     const n = ultimo[i + passo];
@@ -836,6 +879,7 @@
   $('elenco').addEventListener('click', (e) => {
     const t = e.target.closest('.dorso-b,.cop-b,.rw');
     if (!t) return;
+    sorpresa++; // un tocco ferma un "Sorprendimi" in corso
     if (t.classList.contains('rw')) apri(t.dataset.id);
     else seleziona(t.dataset.id);
   });
@@ -968,8 +1012,10 @@
   }
 
   // Funzioni condivise con gli altri moduli (pannello online, copertine, aggiunta).
-  window.App = { esc, norm, dataIt, dataOraIt, oggiParigi, campiDi, valore, autori, modificabile, render, apri, copertinaPronta, messaggio, salvaCopertina, tipo: () => tipo };
+  window.App = { esc, norm, dataIt, dataOraIt, oggiParigi, elenco: () => ultimo, forma, rapportoCop: (id) => rapporti.get(id), mostraSulloScaffale, campiDi, valore, autori, modificabile, render, apri, copertinaPronta, messaggio, salvaCopertina, tipo: () => tipo };
   $('aggiungi-btn').onclick = () => window.Aggiungi.apri();
+  $('sorpresa-btn').onclick = sorprendimi;
+  $('slide-btn').onclick = () => window.Slideshow.apri();
   $('backup-btn').onclick = () => window.Backup.apri();
 
   // ---------- avvio ----------
