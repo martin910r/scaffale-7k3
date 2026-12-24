@@ -193,34 +193,95 @@
     return { a, css: `background:${a.sfondo};color:${a.testo}` };
   }
 
+  const PUNTO = '<i class="punto" aria-hidden="true"></i>';
+  const largoDorso = (f, s) => Math.max(LARGHEZZA_MIN, Math.round(f.d * s));
+  const fontDorso = (w) => Math.max(9, Math.min(12, Math.floor(w * 0.5)));
+  const internoDorso = (o, f, w) => `<span style="font-size:${fontDorso(w)}px">${esc(o.title)}</span>${f.manca ? PUNTO : ''}`;
+
   function htmlDorso(o, f, s) {
-    const w = Math.max(LARGHEZZA_MIN, Math.round(f.d * s));
+    const w = largoDorso(f, s);
     const h = Math.round(f.h * s);
     const st = stileDorso(o);
-    const fs = Math.max(9, Math.min(12, Math.floor(w * 0.5)));
     const etichetta = o.title + (f.manca ? ' (misura mancante)' : '');
-    return `<button type="button" class="dorso-b${st.a.bordo ? ' bordo' : ''}${o.id === sel ? ' sel' : ''}" data-id="${esc(o.id)}" ` +
-      `style="width:${w}px;height:${h}px;${st.css}" title="${esc(etichetta)}" aria-label="${esc(etichetta)}">` +
-      `<span style="font-size:${fs}px">${esc(o.title)}</span>${f.manca ? '<i class="punto" aria-hidden="true"></i>' : ''}</button>`;
+    const aperto = o.id === sel ? libro3(o, f, s) : null;
+    return `<button type="button" class="dorso-b${st.a.bordo ? ' bordo' : ''}${aperto ? ' sel tre aperto' : ''}" data-id="${esc(o.id)}" ` +
+      `style="width:${aperto ? aperto.W : w}px;height:${h}px;${st.css}" title="${esc(etichetta)}" aria-label="${esc(etichetta)}">` +
+      (aperto ? aperto.html : internoDorso(o, f, w)) + '</button>';
   }
 
-  // Divide i dorsi in ripiani in base alla larghezza disponibile.
+  // Libro selezionato: un piccolo volume in CSS 3D (dorso + copertina piatta) che ruota per mostrare la copertina.
+  const rapporti = new Map(); // id -> larghezza/altezza dell'immagine di copertina (solo per disegnare)
+  function larghezzaCopertina(o, f, h) {
+    const r = rapporti.get(o.id) || (f.w ? f.w / f.h : 0.7);
+    return Math.round(h * Math.min(Math.max(r, 0.4), 1.8));
+  }
+  async function misuraRapporto(o) {
+    const url = C.miniatura(o.id);
+    if (!url || rapporti.has(o.id)) return;
+    const img = new Image();
+    img.src = url;
+    try { await img.decode(); } catch (e) { return; }
+    if (img.naturalWidth && img.naturalHeight) rapporti.set(o.id, img.naturalWidth / img.naturalHeight);
+  }
+  function libro3(o, f, s) {
+    const D = largoDorso(f, s);
+    const H = Math.round(f.h * s);
+    const W = larghezzaCopertina(o, f, H);
+    const st = stileDorso(o);
+    const url = C.miniatura(o.id);
+    const html = `<span class="libro3" style="width:${W}px;height:${H}px;margin-left:${-W / 2}px">` +
+      `<span class="f3 fronte" style="width:${W}px;height:${H}px;transform:translateZ(${D / 2}px);${url ? `background-image:url('${url}')` : ''}">` +
+      (url ? '' : `<span class="ph">${esc(o.title)}</span>`) + '</span>' +
+      `<span class="f3 lato${st.a.bordo ? ' bordo' : ''}" style="width:${D}px;height:${H}px;left:${(W - D) / 2}px;transform:rotateY(-90deg) translateZ(${W / 2}px);${st.css}">` +
+      internoDorso(o, f, D) + '</span></span>';
+    return { W, html };
+  }
+
+  const dorsoDi = (id) => document.querySelector('.dorso-b[data-id="' + CSS.escape(id) + '"]');
+
+  async function apriDorso(o) {
+    await misuraRapporto(o);
+    const el = dorsoDi(o.id);
+    if (sel !== o.id || !el) return;
+    const b = libro3(o, forma(o), pxCm());
+    el.innerHTML = b.html;
+    el.classList.add('tre');
+    void el.offsetWidth; // parte dal dorso, poi ruota
+    el.classList.add('aperto');
+    el.style.width = b.W + 'px';
+    // a rotazione finita, se la copertina non si vede tutta, la fila scorre
+    setTimeout(() => { if (sel === o.id && el.isConnected) scorriFila(el); }, 560);
+  }
+
+  function chiudiDorso(id) {
+    const el = dorsoDi(id);
+    const o = A.trova(id);
+    if (!el || !o) return;
+    const f = forma(o);
+    const w = largoDorso(f, pxCm());
+    el.classList.remove('aperto', 'sel');
+    el.style.width = w + 'px';
+    setTimeout(() => {
+      if (sel === id || !el.isConnected || el.classList.contains('aperto')) return;
+      el.classList.remove('tre');
+      el.innerHTML = internoDorso(o, f, w);
+    }, 560);
+  }
+
+  function scorriFila(el) {
+    const fila = el.parentElement;
+    const a = el.offsetLeft - fila.offsetLeft;
+    if (a < fila.scrollLeft || a + el.offsetWidth > fila.scrollLeft + fila.clientWidth) {
+      fila.scrollTo({ left: Math.max(0, a - (fila.clientWidth - el.offsetWidth) / 2), behavior: 'smooth' });
+    }
+  }
+
+  // Vista dorsi: una sola fila che scorre in orizzontale.
   function disegnaDorsi(g, L) {
     const s = pxCm();
-    const cs = getComputedStyle(g);
-    const largo = Math.max(200, g.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 4);
-    const righe = [];
-    let riga = [];
-    let usato = 0;
-    for (const o of L) {
-      const f = forma(o);
-      const w = Math.max(LARGHEZZA_MIN, Math.round(f.d * s)) + 3;
-      if (riga.length && usato + w > largo) { righe.push(riga); riga = []; usato = 0; }
-      riga.push(htmlDorso(o, f, s));
-      usato += w;
-    }
-    if (riga.length) righe.push(riga);
-    g.innerHTML = righe.map((r) => `<div class="ripiano">${r.join('')}</div>`).join('');
+    g.innerHTML = `<div class="fila-dorsi" id="fila-dorsi">${L.map((o) => htmlDorso(o, forma(o), s)).join('')}</div>`;
+    const el = sel && dorsoDi(sel);
+    if (el) requestAnimationFrame(() => scorriFila(el));
   }
 
   function htmlCopertina(o, f, s) {
@@ -305,6 +366,8 @@
     if (o && document.querySelector('.dorso-b[data-id="' + CSS.escape(id) + '"]')) {
       window.Colori.calcola(o, url).then((c) => { if (c) applicaColore(o); });
     }
+    const fronte = document.querySelector('.dorso-b[data-id="' + CSS.escape(id) + '"] .fronte');
+    if (fronte) { fronte.style.backgroundImage = `url('${url}')`; fronte.innerHTML = ''; }
     if (sel === id && !grandi.has(id)) disegnaCopSel();
     if (cur === id) preparaInfo(id).then(disegna);
   }
@@ -316,11 +379,17 @@
 
   // ---------- selezione e scheda sotto lo scaffale ----------
   function seleziona(id) {
+    const prima = sel;
     sel = sel === id ? null : id;
     prestaAperto = false;
     siTre = false;
-    document.querySelectorAll('.dorso-b.sel, .cop-b.sel').forEach((el) => el.classList.remove('sel'));
-    if (sel) document.querySelectorAll('[data-id="' + CSS.escape(sel) + '"]').forEach((el) => { if (!el.classList.contains('rw')) el.classList.add('sel'); });
+    if (vista === 'd') {
+      if (prima) chiudiDorso(prima);
+      if (sel) { const el = dorsoDi(sel); if (el) el.classList.add('sel'); apriDorso(A.trova(sel)); }
+    } else {
+      document.querySelectorAll('.cop-b.sel').forEach((el) => el.classList.remove('sel'));
+      if (sel) document.querySelectorAll('.cop-b[data-id="' + CSS.escape(sel) + '"]').forEach((el) => el.classList.add('sel'));
+    }
     mostraSelezione(true);
   }
 
@@ -333,7 +402,7 @@
     $('chip-sel-t').textContent = o.title || '—';
     const el = document.querySelector((vista === 'c' ? '.cop-b' : '.dorso-b') + '[data-id="' + CSS.escape(sel) + '"]');
     if (!el) return;
-    const dopo = vista === 'c' ? $('fila-cop') : el.closest('.ripiano');
+    const dopo = vista === 'c' ? $('fila-cop') : $('fila-dorsi');
     const card = document.createElement('section');
     card.id = 'scheda-in';
     card.className = 'scheda-in';
@@ -455,8 +524,7 @@
     const i = ultimo.findIndex((x) => x.id === sel);
     const n = ultimo[i + passo];
     if (i < 0 || !n) return;
-    sel = null;
-    seleziona(n.id);
+    seleziona(n.id); // n e' diverso da sel: chiude il libro aperto e apre il nuovo
   }
 
   // ---------- scheda ----------
