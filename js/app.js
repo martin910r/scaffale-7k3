@@ -24,7 +24,7 @@
   const norm = (s) => String(s == null ? '' : s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
   let modalita = 'prova'; // 'prova' (dati inventati) oppure 'dropbox'
-  let vista = 'g';
+  let vista = 'd'; // 'd' dorsi, 'c' copertine, 'l' lista
   let cur = null;
   let piatta = false;
   let inModifica = false;
@@ -68,22 +68,63 @@
       : (!navigator.onLine ? '· Offline: sola consultazione.' : '');
   }
 
+  // ---------- date (sempre nel fuso orario di Parigi) ----------
+  const FUSO = 'Europe/Paris';
+  // Data e ora di un istante (es. modified_at).
+  const dataOraIt = (iso) => new Date(iso).toLocaleString('it-IT', { timeZone: FUSO, day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  // Data di calendario "AAAA-MM-GG" (es. prestito dal): mezzogiorno UTC, cosi' il giorno non cambia con il fuso.
+  function dataIt(g) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(g || ''))) return String(g || '');
+    return new Date(g + 'T12:00:00Z').toLocaleDateString('it-IT', { timeZone: FUSO, day: 'numeric', month: 'long', year: 'numeric' });
+  }
+  const oggiParigi = () => new Intl.DateTimeFormat('en-CA', { timeZone: FUSO, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+
   // ---------- elenco ----------
+  const CHIAVE_VISTA = 'libreria.vista';
+  vista = ['d', 'c', 'l'].includes(localStorage.getItem(CHIAVE_VISTA)) ? localStorage.getItem(CHIAVE_VISTA) : 'd';
+  let filtro = '';        // '' tutti, 'r' regali, 'l' in prestito, 'c' da controllare, 's' firmati
+  let sel = null;         // oggetto selezionato sullo scaffale (scheda sotto lo scaffale)
+  let siTre = false;      // scheda sotto lo scaffale: Piatta (false) o 3D (true)
+  let prestaAperto = false;
+  let ultimo = [];        // elenco mostrato, per le frecce ← →
+
   function libri() { return A.oggetti().filter((o) => T.chiaveDi(o) === tipo && !o.deleted); }
 
-  // Selettore del tipo (Libri, Musica...) con il numero di oggetti.
+  // Misure reali (cm) o null se mancanti. Mai stimate e mai salvate.
+  const misura = (o, k) => { const n = Number(valore(o, k)); return Number.isFinite(n) && n > 0 ? n : null; };
+  const conMisure = (o) => { const f = T.di(T.chiaveDi(o)).forma; return f === 'libro'; };
+  const misuraMancante = (o) => conMisure(o) && (misura(o, 'height_cm') === null || misura(o, 'depth_cm') === null);
+  // "Da controllare": calcolato al momento (misure mancanti o copertina mancante), non e' un campo dei dati.
+  function daControllare(o) {
+    const r = [];
+    if (misuraMancante(o)) r.push('misura mancante');
+    if (!o.cover_file) r.push('senza copertina');
+    return r;
+  }
+
+  const FILTRI = [
+    { k: '', l: 'Tutti', f: () => true },
+    { k: 'r', l: 'Regali', f: regalo },
+    { k: 'l', l: 'In prestito', f: prestato },
+    { k: 'c', l: 'Da controllare', f: (o) => daControllare(o).length > 0, cl: 'controllo' },
+    { k: 's', l: 'Firmati', f: firmato, seCe: true }
+  ];
+
+  // Sezioni (Libri, Musica...) come titolo grande: la sezione attiva in nero, le altre in grigio.
   function disegnaTipi() {
     const conta = {};
     A.oggetti().forEach((o) => { if (!o.deleted) { const k = T.chiaveDi(o); conta[k] = (conta[k] || 0) + 1; } });
     // "Altro" compare solo se contiene qualcosa.
     if (tipo === 'Other' && !conta.Other) { tipo = 'Book'; localStorage.setItem(CHIAVE_TIPO, tipo); }
-    $('tipi').innerHTML = T.ATTIVI.filter((k) => k !== 'Other' || conta.Other).map((k) => `<button type="button" data-tipo="${k}" aria-pressed="${k === tipo}">${esc(T.di(k).nome)} <span>${conta[k] || 0}</span></button>`).join('');
+    $('tipi').innerHTML = T.ATTIVI.filter((k) => k !== 'Other' || conta.Other).map((k) =>
+      `<button type="button" data-tipo="${k}" aria-current="${k === tipo}">${esc(T.di(k).nome)}<sup>${conta[k] || 0}</sup></button>`).join('');
     $('tipi').querySelectorAll('[data-tipo]').forEach((b) => {
       b.onclick = () => {
         if (b.dataset.tipo === tipo) return;
         tipo = b.dataset.tipo;
         localStorage.setItem(CHIAVE_TIPO, tipo);
         $('cerca').value = '';
+        sel = null;
         render();
         avviaCopertine();
       };
@@ -92,13 +133,27 @@
     $('aggiungi-btn').textContent = '+ Aggiungi ' + tipoAttuale().articolo;
   }
 
-  function elencoFiltrato() {
+  function cercati() {
     const q = norm($('cerca').value.trim());
+    return libri().filter((o) => !q || norm([o.title, autori(o), o.publisher, o.isbn, o.ean, o.type === 'Music' ? valore(o, 'tracks') : '', o.type === 'Movie' ? valore(o, 'actors') : '', o.type === 'VideoGame' ? valore(o, 'platform') : ''].join(' ')).includes(q));
+  }
+
+  function disegnaFiltri(base) {
+    if (!FILTRI.some((x) => x.k === filtro)) filtro = '';
+    $('filtri').innerHTML = FILTRI.map((x) => {
+      const n = base.filter(x.f).length;
+      if (x.seCe && !n && filtro !== x.k) return '';
+      return `<button type="button" data-filtro="${x.k}" class="${x.cl || ''}" aria-pressed="${x.k === filtro}">${esc(x.l)}<sup>${n}</sup></button>`;
+    }).join('');
+    $('filtri').querySelectorAll('[data-filtro]').forEach((b) => {
+      b.onclick = () => { filtro = b.dataset.filtro; render(); };
+    });
+  }
+
+  function elencoFiltrato() {
     const s = $('ordina').value;
-    const f = $('filtra').value;
-    const L = libri().filter((o) =>
-      (!q || norm([o.title, autori(o), o.publisher, o.isbn, o.ean, o.type === 'Music' ? valore(o, 'tracks') : '', o.type === 'Movie' ? valore(o, 'actors') : '', o.type === 'VideoGame' ? valore(o, 'platform') : ''].join(' ')).includes(q)) &&
-      (f === '' || (f === 'l' && prestato(o)) || (f === 'r' && regalo(o)) || (f === 's' && firmato(o))));
+    const ff = (FILTRI.find((x) => x.k === filtro) || FILTRI[0]).f;
+    const L = cercati().filter(ff);
     const confronta = (a, b) => a.localeCompare(b, 'it', { sensitivity: 'base' });
     if (s === 'a') L.sort((x, y) => confronta(autori(x) || '~', autori(y) || '~') || confronta(x.title || '', y.title || ''));
     if (s === 't') L.sort((x, y) => confronta(x.title || '', y.title || ''));
@@ -114,43 +169,294 @@
     ].filter(Boolean);
   }
 
+  // ---------- dimensioni sullo scaffale (solo per la visualizzazione) ----------
+  const pxCm = () => (window.innerWidth < 600 ? 5 : 6.5);
+  // Custodie standard per dischi e film (non hanno misure nei campi); libri: misure reali o dimensione neutra.
+  function forma(o) {
+    const f = T.di(T.chiaveDi(o)).forma;
+    if (f === 'cd') return { h: 12.5, d: 1.0, w: 14.2, manca: false };
+    if (f === 'dvd') return { h: 19, d: 1.4, w: 13.5, manca: false };
+    const h = misura(o, 'height_cm');
+    const d = misura(o, 'depth_cm');
+    const w = misura(o, 'width_cm');
+    return {
+      h: h === null ? 22 : Math.min(Math.max(h, 8), 50),
+      d: d === null ? 2 : Math.min(Math.max(d, 0.3), 12),
+      w,
+      manca: h === null || d === null
+    };
+  }
+  const LARGHEZZA_MIN = 16;
+
+  function stileDorso(o) {
+    const a = window.Colori.aspetto(window.Colori.noto(o));
+    return { a, css: `background:${a.sfondo};color:${a.testo}` };
+  }
+
+  function htmlDorso(o, f, s) {
+    const w = Math.max(LARGHEZZA_MIN, Math.round(f.d * s));
+    const h = Math.round(f.h * s);
+    const st = stileDorso(o);
+    const fs = Math.max(9, Math.min(12, Math.floor(w * 0.5)));
+    const etichetta = o.title + (f.manca ? ' (misura mancante)' : '');
+    return `<button type="button" class="dorso-b${st.a.bordo ? ' bordo' : ''}${o.id === sel ? ' sel' : ''}" data-id="${esc(o.id)}" ` +
+      `style="width:${w}px;height:${h}px;${st.css}" title="${esc(etichetta)}" aria-label="${esc(etichetta)}">` +
+      `<span style="font-size:${fs}px">${esc(o.title)}</span>${f.manca ? '<i class="punto" aria-hidden="true"></i>' : ''}</button>`;
+  }
+
+  // Divide i dorsi in ripiani in base alla larghezza disponibile.
+  function disegnaDorsi(g, L) {
+    const s = pxCm();
+    const cs = getComputedStyle(g);
+    const largo = Math.max(200, g.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 4);
+    const righe = [];
+    let riga = [];
+    let usato = 0;
+    for (const o of L) {
+      const f = forma(o);
+      const w = Math.max(LARGHEZZA_MIN, Math.round(f.d * s)) + 3;
+      if (riga.length && usato + w > largo) { righe.push(riga); riga = []; usato = 0; }
+      riga.push(htmlDorso(o, f, s));
+      usato += w;
+    }
+    if (riga.length) righe.push(riga);
+    g.innerHTML = righe.map((r) => `<div class="ripiano">${r.join('')}</div>`).join('');
+  }
+
+  function htmlCopertina(o, f, s) {
+    const h = Math.round(f.h * s);
+    const m = C.miniatura(o.id);
+    const wph = Math.round((f.w || f.h * 0.7) * s);
+    const etichetta = o.title + (f.manca ? ' (misura mancante)' : '');
+    return `<button type="button" class="cop-b${o.id === sel ? ' sel' : ''}" data-id="${esc(o.id)}" style="height:${h}px" title="${esc(etichetta)}" aria-label="${esc(etichetta)}">` +
+      (m ? `<img loading="lazy" src="${m}" alt="">` : `<span class="ph" style="width:${wph}px">${esc(o.title)}</span>`) +
+      (f.manca ? '<i class="punto" aria-hidden="true"></i>' : '') + '</button>';
+  }
+
+  function disegnaCopertine(g, L) {
+    const s = pxCm();
+    g.innerHTML = `<div class="fila-cop" id="fila-cop">${L.map((o) => htmlCopertina(o, forma(o), s)).join('')}</div>`;
+  }
+
   function render() {
     disegnaTipi(); // prima di tutto: puo' cambiare il tipo attivo (es. "Altro" vuoto)
+    const base = cercati();
+    disegnaFiltri(base);
     const L = elencoFiltrato();
+    ultimo = L;
+    if (sel && !L.some((o) => o.id === sel)) { sel = null; prestaAperto = false; }
     const t = tipoAttuale();
     $('conteggio').textContent = L.length + ' ' + (L.length === 1 ? t.uno : t.molti);
     const g = $('elenco');
-    if (vista === 'l') {
-      g.className = 'lst';
+    g.className = vista === 'l' ? 'lst' : (vista === 'c' ? 'copertine' : 'dorsi');
+    if (!L.length) {
+      g.innerHTML = `<p class="vuoto">Nessun ${esc(t.uno)} da mostrare.</p>`;
+    } else if (vista === 'l') {
       g.innerHTML = L.map((o) => {
         const m = C.miniatura(o.id);
         return `<button class="rw" data-id="${esc(o.id)}"><span data-cop="${esc(o.id)}">${m ? `<img loading="lazy" src="${m}" alt="">` : ''}</span>` +
           `<b>${esc(o.title)}</b><span>${esc(autori(o))}</span><span>${esc(o.publisher)}</span>` +
           `<span>${esc(valore(o, 'year') || '')}</span><span>${esc(etichette(o).join(' · '))}</span></button>`;
       }).join('');
+    } else if (vista === 'c') {
+      disegnaCopertine(g, L);
     } else {
-      g.className = t.forma === 'cd' ? 'quadrato' : '';
-      g.innerHTML = L.map((o) => {
-        const m = C.miniatura(o.id);
-        return `<button class="bk" data-id="${esc(o.id)}"><div class="im" data-cop="${esc(o.id)}">` +
-          (m ? `<img loading="lazy" src="${m}" alt="">` : `<div class="ph">${esc(o.title)}</div>`) +
-          `</div><b>${esc(o.title)}</b><span>${esc(autori(o))}</span>` +
-          (prestato(o) ? `<span class="tag">${esc(etichette(o)[0])}</span>` : '') + '</button>';
-      }).join('');
+      disegnaDorsi(g, L);
+      coloraMancanti(L);
     }
+    segElenco();
+    mostraSelezione(false);
     aggiornaTestata();
+  }
+
+  // Colori dei dorsi non ancora in cache: si calcolano dalle miniature, pochi alla volta.
+  let codaColori = [];
+  let coloriAttivi = false;
+  function coloraMancanti(L) {
+    codaColori = L.filter((o) => o.cover_file && !window.Colori.noto(o) && C.miniatura(o.id)).map((o) => o.id);
+    if (!coloriAttivi) prossimoColore();
+  }
+  function prossimoColore() {
+    const id = codaColori.shift();
+    if (!id) { coloriAttivi = false; return; }
+    coloriAttivi = true;
+    const o = A.trova(id);
+    const url = C.miniatura(id);
+    (o && url ? window.Colori.calcola(o, url) : Promise.resolve(null))
+      .then((c) => { if (c && o) applicaColore(o); })
+      .finally(() => setTimeout(prossimoColore, 0));
+  }
+  function applicaColore(o) {
+    const el = document.querySelector('.dorso-b[data-id="' + CSS.escape(o.id) + '"]');
+    if (!el) return;
+    const st = stileDorso(o);
+    el.style.background = st.a.sfondo;
+    el.style.color = st.a.testo;
+    el.classList.toggle('bordo', st.a.bordo);
   }
 
   function copertinaPronta(id, url) {
     document.querySelectorAll('[data-cop="' + CSS.escape(id) + '"]').forEach((el) => {
       el.innerHTML = `<img loading="lazy" src="${url}" alt="">`;
     });
+    const o = A.trova(id);
+    const cop = document.querySelector('.cop-b[data-id="' + CSS.escape(id) + '"]');
+    if (cop) cop.innerHTML = `<img loading="lazy" src="${url}" alt="">` + (o && forma(o).manca ? '<i class="punto" aria-hidden="true"></i>' : '');
+    if (o && document.querySelector('.dorso-b[data-id="' + CSS.escape(id) + '"]')) {
+      window.Colori.calcola(o, url).then((c) => { if (c) applicaColore(o); });
+    }
+    if (sel === id && !grandi.has(id)) disegnaCopSel();
     if (cur === id) preparaInfo(id).then(disegna);
   }
 
   function avviaCopertine() {
     if (modalita !== 'dropbox') return;
     C.prepara(elencoFiltrato(), copertinaPronta).catch((e) => console.warn(e));
+  }
+
+  // ---------- selezione e scheda sotto lo scaffale ----------
+  function seleziona(id) {
+    sel = sel === id ? null : id;
+    prestaAperto = false;
+    siTre = false;
+    document.querySelectorAll('.dorso-b.sel, .cop-b.sel').forEach((el) => el.classList.remove('sel'));
+    if (sel) document.querySelectorAll('[data-id="' + CSS.escape(sel) + '"]').forEach((el) => { if (!el.classList.contains('rw')) el.classList.add('sel'); });
+    mostraSelezione(true);
+  }
+
+  function mostraSelezione(scorri) {
+    const vecchia = $('scheda-in');
+    if (vecchia) vecchia.remove();
+    const o = sel ? A.trova(sel) : null;
+    $('chip-sel').hidden = !o || vista === 'l';
+    if (!o || vista === 'l') return;
+    $('chip-sel-t').textContent = o.title || '—';
+    const el = document.querySelector((vista === 'c' ? '.cop-b' : '.dorso-b') + '[data-id="' + CSS.escape(sel) + '"]');
+    if (!el) return;
+    const dopo = vista === 'c' ? $('fila-cop') : el.closest('.ripiano');
+    const card = document.createElement('section');
+    card.id = 'scheda-in';
+    card.className = 'scheda-in';
+    card.setAttribute('aria-label', 'Scheda di ' + (o.title || ''));
+    dopo.after(card);
+    disegnaScheda(o);
+    if (scorri) {
+      if (vista === 'c') {
+        // Scorrimento orizzontale calcolato a mano: due scrollIntoView "smooth" insieme si interrompono a vicenda.
+        const fila = $('fila-cop');
+        const a = el.offsetLeft - fila.offsetLeft;
+        if (a < fila.scrollLeft || a + el.offsetWidth > fila.scrollLeft + fila.clientWidth) {
+          fila.scrollTo({ left: Math.max(0, a - (fila.clientWidth - el.offsetWidth) / 2), behavior: 'smooth' });
+        }
+      }
+      card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+    // Copertina a piena risoluzione (come nella scheda completa).
+    if (modalita === 'dropbox' && o.cover_file && !grandi.has(o.id)) {
+      const id = o.id;
+      C.originale(o).then((url) => { if (url) { grandi.set(id, url); if (sel === id) disegnaCopSel(); } });
+    }
+  }
+
+  const misuraIt = (v) => (v === null ? '—' : numeroIt(v));
+
+  function disegnaCopSel() {
+    const o = sel && A.trova(sel);
+    const st = $('si-stage');
+    if (!o || !st) return;
+    const url = grandi.get(o.id) || C.miniatura(o.id);
+    st.className = 'si-stage' + (siTre ? ' tre' : '');
+    st.innerHTML = url ? `<img src="${url}" alt="Copertina di ${esc(o.title)}">` : `<div class="ph">${esc(o.title)}</div>`;
+  }
+
+  function disegnaScheda(o) {
+    const card = $('scheda-in');
+    const i = ultimo.findIndex((x) => x.id === o.id);
+    const puo = modificabile();
+    const dis = puo ? '' : ' disabled';
+    const libro = conMisure(o);
+    const h = misura(o, 'height_cm'), w = misura(o, 'width_cm'), d = misura(o, 'depth_cm');
+    const misure = libro ? (h === null && w === null && d === null ? 'Misure mancanti' : `${misuraIt(h)} × ${misuraIt(w)} × ${misuraIt(d)} cm`) : '';
+    const anno = valore(o, 'year');
+    const editore = [o.publisher, anno].filter(Boolean).join(' · ');
+    const g = o.gift || {};
+    const l = o.loan || {};
+    const controlli = daControllare(o);
+    const badge = [
+      regalo(o) ? `<span class="badge">Regalo${g.from ? ' di ' + esc(g.from) : ''}${g.when ? ' · ' + esc(dataIt(g.when)) : ''}</span>` : '',
+      prestato(o) ? `<span class="badge">In prestito${l.to ? ' a ' + esc(l.to) : ''}${l.since ? ' dal ' + esc(dataIt(l.since)) : ''}</span>` : '',
+      firmato(o) ? '<span class="badge">Firmato</span>' : '',
+      controlli.length ? `<span class="badge controllo">Da controllare: ${esc(controlli.join(', '))}</span>` : ''
+    ].join('');
+    const perche = modalita !== 'dropbox' ? 'Questi sono libri di prova: collega Dropbox per modificare i tuoi.'
+      : (!navigator.onLine ? 'Sei offline: sola consultazione.' : '');
+    card.innerHTML =
+      `<div class="si-nav"><button type="button" id="si-prec" aria-label="Precedente"${i <= 0 ? ' disabled' : ''}>←</button>` +
+      `<button type="button" id="si-succ" aria-label="Successivo"${i < 0 || i >= ultimo.length - 1 ? ' disabled' : ''}>→</button></div>` +
+      '<div class="si-cop"><div class="si-stage" id="si-stage"></div>' +
+      `<div class="seg" role="group" aria-label="Vista copertina"><button type="button" id="si-piatta" aria-pressed="${!siTre}">Piatta</button>` +
+      `<button type="button" id="si-3d" aria-pressed="${siTre}">3D</button></div></div>` +
+      '<div class="si-testo">' +
+      `<h2>${esc(o.title || '—')}</h2>` +
+      (autori(o) ? `<p class="si-autore">${esc(autori(o))}</p>` : '') +
+      (editore ? `<p class="si-editore">${esc(editore)}</p>` : '') +
+      (misure ? `<p class="si-misure">${esc(misure)}</p>` : '') +
+      (badge ? `<div class="si-badge">${badge}</div>` : '') +
+      '<div class="si-azioni">' +
+      `<button type="button" id="si-libreria" aria-pressed="${!prestato(o)}"${dis}>In libreria</button>` +
+      `<button type="button" id="si-presta" aria-pressed="${prestato(o)}"${dis}>Presta a…</button>` +
+      `<button type="button" id="si-verifica"${dis}>Verifica online</button>` +
+      '<button type="button" id="si-scheda">Scheda completa</button></div>' +
+      (prestaAperto && puo ? '<div class="si-presta">' +
+        `<input type="text" id="si-a" placeholder="A chi" aria-label="A chi" value="${esc(l.to)}">` +
+        `<input type="date" id="si-dal" aria-label="Dal" value="${esc(l.since || oggiParigi())}">` +
+        '<button type="button" id="si-ok" class="primario">Presta</button><button type="button" id="si-no">Annulla</button></div>' : '') +
+      (perche ? `<p class="si-nota">${esc(perche)}</p>` : '') +
+      (o.modified_at ? `<p class="si-nota">Ultima modifica: ${esc(dataOraIt(o.modified_at))}</p>` : '') +
+      '</div>';
+    disegnaCopSel();
+
+    const id = o.id;
+    $('si-prec').onclick = () => vaiA(-1);
+    $('si-succ').onclick = () => vaiA(1);
+    $('si-piatta').onclick = () => { siTre = false; $('si-piatta').setAttribute('aria-pressed', 'true'); $('si-3d').setAttribute('aria-pressed', 'false'); disegnaCopSel(); };
+    $('si-3d').onclick = () => { siTre = true; $('si-piatta').setAttribute('aria-pressed', 'false'); $('si-3d').setAttribute('aria-pressed', 'true'); disegnaCopSel(); };
+    $('si-scheda').onclick = () => apri(id);
+    if (!puo) return;
+    $('si-libreria').onclick = () => {
+      if (!prestato(o)) return;
+      A.modifica(id, { loan: Object.assign({}, o.loan, { is_loaned: false }) });
+      prestaAperto = false;
+      render();
+      messaggio('"' + o.title + '" è di nuovo in libreria.', 'ok');
+    };
+    $('si-presta').onclick = () => { prestaAperto = !prestaAperto; disegnaScheda(A.trova(id)); if (prestaAperto) $('si-a').focus(); };
+    $('si-verifica').onclick = () => {
+      apri(id);
+      const b = $('cerca-online');
+      if (b && !b.disabled) { b.click(); $('online').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
+    };
+    if (prestaAperto) {
+      const conferma = () => {
+        const a = $('si-a').value.trim();
+        if (!a) { messaggio('Scrivi a chi lo presti.', 'errore'); $('si-a').focus(); return; }
+        A.modifica(id, { loan: { is_loaned: true, to: a, since: $('si-dal').value } });
+        prestaAperto = false;
+        render();
+        messaggio('Prestato a ' + a + '.', 'ok');
+      };
+      $('si-ok').onclick = conferma;
+      $('si-a').onkeydown = (e) => { if (e.key === 'Enter') conferma(); };
+      $('si-no').onclick = () => { prestaAperto = false; disegnaScheda(A.trova(id)); };
+    }
+  }
+
+  function vaiA(passo) {
+    const i = ultimo.findIndex((x) => x.id === sel);
+    const n = ultimo[i + passo];
+    if (i < 0 || !n) return;
+    sel = null;
+    seleziona(n.id);
   }
 
   // ---------- scheda ----------
@@ -362,7 +668,7 @@
       `<div class="fl"><label for="gf">Da chi</label><input id="gf" value="${esc(gift.from)}"${dis}>` +
       `<label for="gw">Quando</label><input id="gw" value="${esc(gift.when)}"${dis}></div>` +
       (gift.original_note ? `<p class="nota">Nota originale: ${esc(gift.original_note)}</p>` : '') + '</div>' +
-      (o.modified_at ? `<p class="nota">Ultima modifica: ${esc(new Date(o.modified_at).toLocaleString('it-IT'))}</p>` : '') +
+      (o.modified_at ? `<p class="nota">Ultima modifica: ${esc(dataOraIt(o.modified_at))}</p>` : '') +
       (inModifica
         ? '<div class="azioni-fisse"><button id="salva" type="button" class="primario">Salva</button><button id="annulla" type="button">Annulla</button></div>'
         : `<div class="sec"><div class="row"><button id="elimina" type="button"${dis}>Elimina</button></div></div>`);
@@ -471,18 +777,53 @@
 
   // ---------- eventi ----------
   $('elenco').addEventListener('click', (e) => {
-    const t = e.target.closest('.bk,.rw');
-    if (t) apri(t.dataset.id);
+    const t = e.target.closest('.dorso-b,.cop-b,.rw');
+    if (!t) return;
+    if (t.classList.contains('rw')) apri(t.dataset.id);
+    else seleziona(t.dataset.id);
   });
+  $('chip-sel-x').onclick = () => { if (sel) seleziona(sel); };
   $('cerca').addEventListener('input', render);
   $('ordina').addEventListener('change', render);
-  $('filtra').addEventListener('change', render);
-  $('vista-scaffale').onclick = () => { vista = 'g'; segElenco(); render(); };
-  $('vista-lista').onclick = () => { vista = 'l'; segElenco(); render(); };
+  $('cerca-btn').onclick = () => {
+    const mostra = $('barra-cerca').hidden;
+    $('barra-cerca').hidden = !mostra;
+    $('cerca-btn').setAttribute('aria-expanded', String(mostra));
+    if (mostra) $('cerca').focus();
+    else if ($('cerca').value) { $('cerca').value = ''; render(); }
+  };
+  function cambiaVista(v) {
+    if (v === vista) return;
+    vista = v;
+    localStorage.setItem(CHIAVE_VISTA, v);
+    render();
+    if (sel) mostraSelezione(true);
+  }
+  $('vista-dorsi').onclick = () => cambiaVista('d');
+  $('vista-copertine').onclick = () => cambiaVista('c');
+  $('vista-lista').onclick = () => cambiaVista('l');
   function segElenco() {
-    $('vista-scaffale').setAttribute('aria-pressed', String(vista === 'g'));
+    $('vista-dorsi').setAttribute('aria-pressed', String(vista === 'd'));
+    $('vista-copertine').setAttribute('aria-pressed', String(vista === 'c'));
     $('vista-lista').setAttribute('aria-pressed', String(vista === 'l'));
   }
+  // Frecce della tastiera: libro precedente / successivo (non mentre si scrive o con una finestra aperta).
+  document.addEventListener('keydown', (e) => {
+    if (!sel || vista === 'l' || document.querySelector('dialog[open]')) return;
+    if (e.target.closest && e.target.closest('input,textarea,select')) return;
+    if (e.key === 'ArrowLeft') { e.preventDefault(); vaiA(-1); }
+    if (e.key === 'ArrowRight') { e.preventDefault(); vaiA(1); }
+    if (e.key === 'Escape') seleziona(sel);
+  });
+  // Ripiani rifatti quando cambia la larghezza.
+  let largoPrima = window.innerWidth;
+  let attesaRipiani = null;
+  window.addEventListener('resize', () => {
+    if (window.innerWidth === largoPrima || vista === 'l') return;
+    largoPrima = window.innerWidth;
+    clearTimeout(attesaRipiani);
+    attesaRipiani = setTimeout(render, 150);
+  });
 
   $('chiudi').onclick = () => $('scheda').close();
   $('scheda').addEventListener('close', () => { cur = null; inModifica = false; });
@@ -544,6 +885,8 @@
     await C.dimentica();
     grandi.clear();
     info.clear();
+    window.Colori.dimentica();
+    sel = null;
     pannelli.clear();
     sceltaCop.clear();
     usaProva();
@@ -557,7 +900,7 @@
   }
 
   // Funzioni condivise con gli altri moduli (pannello online, copertine, aggiunta).
-  window.App = { esc, norm, campiDi, valore, autori, modificabile, render, apri, copertinaPronta, messaggio, salvaCopertina, tipo: () => tipo };
+  window.App = { esc, norm, dataIt, dataOraIt, oggiParigi, campiDi, valore, autori, modificabile, render, apri, copertinaPronta, messaggio, salvaCopertina, tipo: () => tipo };
   $('aggiungi-btn').onclick = () => window.Aggiungi.apri();
   $('backup-btn').onclick = () => window.Backup.apri();
   $('margini-btn').onclick = () => window.Ritaglio.apri();

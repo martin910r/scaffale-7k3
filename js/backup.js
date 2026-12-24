@@ -13,7 +13,7 @@
     el.className = 'nota' + (tipo ? ' ' + tipo : '');
   }
 
-  const oggi = () => new Date().toISOString().slice(0, 10);
+  const oggi = () => window.App.oggiParigi(); // data nel fuso di Parigi (nome del file di backup)
 
   function scaricaFile(blob, nome) {
     const a = document.createElement('a');

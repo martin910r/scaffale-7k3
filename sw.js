@@ -2,7 +2,7 @@
 // Quando cambi i file dell'app, aumenta VERSIONE cosi' i dispositivi scaricano la nuova copia.
 // I dati (library.json) e le copertine stanno in cache separate ('libreria-dati', 'libreria-copertine')
 // gestite dall'app: qui non vanno mai cancellate.
-const VERSIONE = 'libreria-v15';
+const VERSIONE = 'libreria-v16';
 
 const FILE_APP = [
   './',
@@ -13,6 +13,7 @@ const FILE_APP = [
   './js/dropbox.js',
   './js/archivio.js',
   './js/copertine.js',
+  './js/colori.js',
   './js/fonti.js',
   './js/fonti-musica.js',
   './js/fonti-wikidata.js',
@@ -24,6 +25,10 @@ const FILE_APP = [
   './js/backup.js',
   './js/ritaglio.js',
   './js/dati-prova.js',
+  './fonts/Inter-Regular.woff2',
+  './fonts/Inter-Medium.woff2',
+  './fonts/Inter-SemiBold.woff2',
+  './fonts/Inter-Bold.woff2',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png'

@@ -303,7 +303,7 @@
     $('ag-corpo').innerHTML =
       `<h2>${voce ? 'Completa e aggiungi' : 'Aggiungi ' + esc(t.articolo)}</h2>` +
       (online ? '' : '<p class="nota errore">Sei offline: compila quello che vuoi e premi "Salva in coda". Quando torna la rete lo ritroverai in alto, da completare e confermare.</p>') +
-      (voce ? `<p class="nota">Preparato offline il ${esc(new Date(voce.quando).toLocaleString('it-IT'))}.</p>` : '') +
+      (voce ? `<p class="nota">Preparato offline il ${esc(App.dataOraIt(voce.quando))}.</p>` : '') +
       `<div class="row" style="margin-top:0"><input id="ag-codice" placeholder="${bozza.type === 'Book' ? 'ISBN / codice a barre' : 'Codice a barre'}" inputmode="numeric" autocomplete="off">` +
       '<button type="button" id="ag-scansiona">Scansiona codice a barre</button></div>' +
       '<video id="ag-video" hidden playsinline muted></video>' +

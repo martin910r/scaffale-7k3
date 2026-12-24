@@ -4,48 +4,60 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
-  <meta name="theme-color" content="#ececed" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#16171a" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f5f3ef">
   <meta name="description" content="Catalogo personale di libri, dischi, film e giochi.">
   <title>Libreria</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png" type="image/png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="preload" href="fonts/Inter-Regular.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
   <header>
-    <div class="testata">
-      <h1>Libreria</h1>
-      <div class="dropbox">
-        <span id="db-stato" class="db-stato"></span>
-        <button id="db-collega" type="button" class="primario" hidden>Collega Dropbox</button>
-        <button id="db-scollega" type="button" hidden>Scollega</button>
-      </div>
-    </div>
-    <div class="seg tipi" id="tipi" role="group" aria-label="Tipo di oggetti"></div>
-    <p class="sotto"><span id="conteggio"></span> <span id="avviso"></span></p>
-    <div class="barra">
-      <input id="cerca" type="search" placeholder="Cerca titolo, autore, editore, ISBN" aria-label="Cerca" autocomplete="off">
-      <select id="ordina" aria-label="Ordina">
-        <option value="a">Ordina per autore</option>
-        <option value="t">Ordina per titolo</option>
-        <option value="y">Ordina per anno</option>
-      </select>
-      <select id="filtra" aria-label="Filtra">
-        <option value="">Tutti</option>
-        <option value="l">Prestati</option>
-        <option value="r">Regali</option>
-        <option value="s">Firmati</option>
-      </select>
+    <div class="strumenti">
+      <span id="db-stato" class="db-stato"></span>
+      <button id="db-collega" type="button" class="primario" hidden>Collega Dropbox</button>
+      <button id="db-scollega" type="button" hidden>Scollega</button>
+      <span class="spazio"></span>
       <button id="aggiungi-btn" type="button" hidden>+ Aggiungi un libro</button>
       <button id="backup-btn" type="button" hidden>Backup</button>
       <button id="margini-btn" type="button" hidden>Margini bianchi</button>
-      <div class="seg" role="group" aria-label="Visualizzazione">
-        <button id="vista-scaffale" type="button" aria-pressed="true">Scaffale</button>
-        <button id="vista-lista" type="button" aria-pressed="false">Lista</button>
+    </div>
+    <div class="testata">
+      <div class="titoli">
+        <nav class="sezioni" id="tipi" aria-label="Sezioni"></nav>
+        <span id="chip-sel" class="chip-sel" hidden><span id="chip-sel-t"></span><button id="chip-sel-x" type="button" aria-label="Deseleziona">✕</button></span>
+      </div>
+      <div class="comandi">
+        <div class="interruttore" role="group" aria-label="Visualizzazione">
+          <button id="vista-dorsi" type="button" aria-pressed="true" title="Dorsi" aria-label="Dorsi">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="4" height="15" rx="1"/><rect x="9" y="3" width="3" height="17" rx="1"/><rect x="14" y="7" width="3" height="13" rx="1"/><rect x="18.5" y="4" width="2.5" height="16" rx="1"/></svg>
+          </button>
+          <button id="vista-copertine" type="button" aria-pressed="false" title="Copertine" aria-label="Copertine">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="9" height="14" rx="1.5"/><rect x="13" y="5" width="9" height="14" rx="1.5"/></svg>
+          </button>
+          <button id="vista-lista" type="button" aria-pressed="false" title="Lista" aria-label="Lista">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="2.2" rx="1"/><rect x="3" y="11" width="18" height="2.2" rx="1"/><rect x="3" y="17" width="18" height="2.2" rx="1"/></svg>
+          </button>
+        </div>
+        <button id="cerca-btn" type="button" class="icona" aria-label="Cerca" aria-expanded="false" title="Cerca">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M15.5 15.5 21 21" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+        </button>
       </div>
     </div>
+    <div class="barra-cerca" id="barra-cerca" hidden>
+      <input id="cerca" type="search" placeholder="Cerca titolo, autore, editore, ISBN" aria-label="Cerca" autocomplete="off">
+    </div>
+    <div class="filtri">
+      <div class="chips" id="filtri" role="group" aria-label="Filtri"></div>
+      <select id="ordina" aria-label="Ordina">
+        <option value="a">Per autore</option>
+        <option value="t">Per titolo</option>
+        <option value="y">Per anno</option>
+      </select>
+    </div>
+    <p class="sotto"><span id="conteggio"></span> <span id="avviso"></span></p>
     <p id="messaggio" class="messaggio" role="status"></p>
     <p id="coda" class="coda" hidden></p>
   </header>
@@ -90,6 +102,7 @@
   <script src="js/dropbox.js"></script>
   <script src="js/archivio.js"></script>
   <script src="js/copertine.js"></script>
+  <script src="js/colori.js"></script>
   <script src="js/fonti.js"></script>
   <script src="js/fonti-musica.js"></script>
   <script src="js/fonti-wikidata.js"></script>
